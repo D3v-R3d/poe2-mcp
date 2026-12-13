@@ -1,4 +1,4 @@
-> **Fork maintained for mk1** (a personal assistant) — the original
+> **Maintained fork** — the original
 > [juddisjudd/pob-mcp](https://github.com/juddisjudd/pob-mcp) was archived on Dec 1, 2026.
 > Changes in this fork (package `pob2-mcp`):
 >
