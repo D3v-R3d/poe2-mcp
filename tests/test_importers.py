@@ -81,3 +81,13 @@ async def test_load_build_rejects_poe_ninja_character_url() -> None:
     bridge = _FakeBridge()
     with pytest.raises(NotImplementedError):
         await load_build(bridge, "https://poe.ninja/poe2/builds/character/SomeAccount/SomeChar")
+
+
+@pytest.mark.asyncio
+async def test_a_long_real_code_is_not_taken_for_a_path() -> None:
+    """Real codes are thousands of characters long: stat() of such a "path" raises
+    ENAMETOOLONG on Linux, which must not abort the import."""
+    bridge = _FakeBridge()
+    code = "eN" + "A" * 8000
+    await load_build(bridge, code)
+    assert bridge.calls[0][0] == "load_build_code"

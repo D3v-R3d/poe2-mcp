@@ -15,6 +15,15 @@ _URL_RE = re.compile(r"^https?://", re.IGNORECASE)
 _XML_RE = re.compile(r"^\s*<\?xml|^\s*<PathOfBuilding", re.IGNORECASE)
 
 
+def _is_file(path: Path) -> bool:
+    """A long pasted code is not a path: on Linux, stat() of a 8 kB "name" raises
+    OSError (ENAMETOOLONG) instead of returning False."""
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
 class ImportError_(ValueError):
     pass
 
@@ -33,7 +42,7 @@ async def load_build(bridge: BridgeProcess, source: str, name: str | None = None
         return await bridge.call("load_build_xml", {"xml": source, "name": name or ""})
 
     maybe_path = Path(source)
-    if maybe_path.is_file():
+    if _is_file(maybe_path):
         if maybe_path.suffix.lower() != ".xml":
             raise ImportError_(f"expected a .xml build file, got: {maybe_path}")
         xml_text = maybe_path.read_text(encoding="utf-8")
