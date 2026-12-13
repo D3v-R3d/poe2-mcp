@@ -2,8 +2,9 @@
 > [juddisjudd/pob-mcp](https://github.com/juddisjudd/pob-mcp) was archived on Dec 1, 2026.
 > Changes in this fork (package `pob2-mcp`):
 >
-> - works with Path of Building PoE2 **v2.49.x** (tree copy and item sets rewritten for the
->   current PoB internals, invalid class ids refused, unparsable items reported cleanly);
+> - works with Path of Building PoE2 **v0.25** (0.24+ host API definitions loaded,
+>   two-step object construction `new("Item"):Item(...)`, PoB's zlib share-code format,
+>   long pasted codes no longer mistaken for file paths, unparsable items explained);
 > - the Lua bridge ships **inside the package**, so it runs straight from
 >   `uvx --from git+https://github.com/D3v-R3d/poe2-mcp@<ref> pob2-mcp`;
 > - **Linux**: system zlib is found automatically (`libz.so.1`), no Windows DLL needed;
@@ -11,10 +12,15 @@
 > - `export_build(to_file=…)` with a bare name saves into `POB_MCP_BUILDS_DIR` (created on
 >   first use), so successive exports of a character can be compared.
 >
-> Linux prerequisites: `apt install luajit luarocks build-essential && luarocks install luautf8`,
-> and a PathOfBuilding-PoE2 checkout (`git clone --depth 1 --branch v2.49.3
-> https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2`) passed as
-> `POB_MCP_SOURCE_DIR`.
+> Linux prerequisites: PoB2 0.24+ uses compound assignment (`x += 1`), so it needs
+> **LuaJIT 2.1 rolling** built from source (distribution packages are too old), the
+> commit PoB2 pins in its Dockerfile:
+> `git clone https://github.com/LuaJIT/LuaJIT && cd LuaJIT && git checkout
+> 2460b3ff93a1c955de3d62cfc825de7d68dc272e && make && sudo make install`; then
+> `apt install luarocks && luarocks install luautf8`, and a PathOfBuilding-PoE2 checkout
+> (`git clone --depth 1 --branch v0.25.0 https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2`)
+> passed as `POB_MCP_SOURCE_DIR`. Note: PoB2's own versions are `v0.x`; the `v2.x` tags
+> in that repository come from the PoE1 history.
 
 # pob-mcp
 

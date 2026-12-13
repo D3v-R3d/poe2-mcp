@@ -73,11 +73,17 @@ jobs:
           path: PathOfBuilding-PoE2
 
       - name: Install LuaJIT and lua-utf8
-        # Mirrors PathOfBuilding-PoE2's own test Docker image: the release checkout's
-        # bundled lua-utf8 is a Windows DLL, so Linux needs its own native build.
+        # Mirrors PathOfBuilding-PoE2's own test Docker image: LuaJIT 2.1 rolling built
+        # from source (PoB2 0.24+ needs compound assignment), at the commit its Dockerfile
+        # pins; the release checkout's bundled lua-utf8 is a Windows DLL, so Linux needs
+        # its own native build.
         run: |
           sudo apt-get update
-          sudo apt-get install -y luajit luarocks build-essential
+          sudo apt-get install -y luarocks build-essential
+          commit=$(sed -n 's/.*git checkout \([0-9a-f]\{40\}\).*/\1/p' PathOfBuilding-PoE2/Dockerfile | head -1)
+          git clone https://github.com/LuaJIT/LuaJIT /tmp/LuaJIT
+          git -C /tmp/LuaJIT checkout "$commit"
+          make -C /tmp/LuaJIT -j4 && sudo make -C /tmp/LuaJIT install
           sudo luarocks install luautf8
 
       - name: Install uv
@@ -91,6 +97,7 @@ jobs:
         continue-on-error: true
         env:
           POB_MCP_SOURCE_DIR: ${{ github.workspace }}/PathOfBuilding-PoE2
+          POB_MCP_LUAJIT: /usr/local/bin/luajit
         run: uv run pytest tests/test_bridge_protocol.py -v | tee test-output.log
 
       - name: Ensure tracking label exists
