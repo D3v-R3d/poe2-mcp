@@ -9,6 +9,19 @@ from .app_context import get_manager
 from .importers import load_build as _load_build_impl
 
 
+KEY_STATS = frozenset(
+    {
+        "TotalDPS", "CombinedDPS", "AverageHit", "Speed", "CritChance", "HitChance",
+        "Life", "EnergyShield", "Mana", "Spirit", "Armour", "Evasion", "TotalEHP",
+        "FireResist", "ColdResist", "LightningResist", "ChaosResist",
+        "BlockChance", "SpellBlockChance", "MovementSpeedMod",
+        "Str", "Dex", "Int", "LifeRegenRecovery", "ManaRegenRecovery",
+    }
+)
+"""What load_build returns: enough to describe a build without flooding the model with
+PoB's hundreds of output fields (get_stats returns any of them)."""
+
+
 def register(mcp: MCPServer) -> None:
     @mcp.tool()
     async def load_build(ctx: Context, source: str, name: str | None = None) -> dict:
@@ -16,14 +29,16 @@ def register(mcp: MCPServer) -> None:
 
         `source` may be: a PoB export code (the text you'd paste into PoB's Import tab),
         a pobb.in / Maxroll / poe.ninja (pob-link) / poe2db.tw / Pastebin.com / Rentry.co URL,
-        a local path to a .xml build file, or raw PoB build XML text.
+        a local path to a .xml build file (or to a text file holding a code or link), or raw
+        PoB build XML text. Returns the character and its key stats; get_stats gives the rest.
         """
         manager = get_manager(ctx)
         bridge = await manager.primary()
         await _load_build_impl(bridge, source, name)
         stats = await bridge.call("get_stats")
         character = await bridge.call("get_character")
-        return {"loaded": True, "character": character, "stats": stats["stats"]}
+        key = {k: v for k, v in stats["stats"].items() if k in KEY_STATS}
+        return {"loaded": True, "character": character, "stats": key}
 
     @mcp.tool()
     async def new_build(ctx: Context, name: str | None = None) -> dict:

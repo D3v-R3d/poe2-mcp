@@ -79,8 +79,18 @@ async def test_load_build_rejects_unsupported_url() -> None:
 @pytest.mark.asyncio
 async def test_load_build_rejects_poe_ninja_character_url() -> None:
     bridge = _FakeBridge()
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(ImportError_, match="character"):
         await load_build(bridge, "https://poe.ninja/poe2/builds/character/SomeAccount/SomeChar")
+
+
+@pytest.mark.asyncio
+async def test_a_text_file_holding_a_code_is_loaded(tmp_path) -> None:
+    saved = tmp_path / "witch.txt"
+    saved.write_text("eNpr8k1MzlbILC5JzStRAAAgjgT2\n", encoding="utf-8")
+    bridge = _FakeBridge()
+    await load_build(bridge, str(saved))
+    assert bridge.calls[0][0] == "load_build_code"
+    assert bridge.calls[0][1]["code"].startswith("eNpr") and bridge.calls[0][1]["name"] == "witch"
 
 
 @pytest.mark.asyncio

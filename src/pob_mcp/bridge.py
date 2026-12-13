@@ -16,6 +16,8 @@ import os
 from pathlib import Path
 from typing import Any
 
+from mcp.server.mcpserver.exceptions import ToolError
+
 from .locate import PobInstall
 
 logger = logging.getLogger("pob_mcp.bridge")
@@ -42,8 +44,9 @@ def _default_zlib(runtime_dir: Path) -> str:
     return ctypes.util.find_library("z") or "libz.so.1"
 
 
-class BridgeError(RuntimeError):
-    """Raised for both transport failures and Lua-side RPC errors."""
+class BridgeError(ToolError):
+    """Raised for both transport failures and Lua-side RPC errors. A ToolError, so the
+    model reads the actual reason instead of a bare "Error executing tool"."""
 
 
 class BridgeProcess:

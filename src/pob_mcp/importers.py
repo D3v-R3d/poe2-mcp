@@ -8,6 +8,9 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import httpx
+from mcp.server.mcpserver.exceptions import ToolError
+
 from .bridge import BridgeProcess
 from .sites import fetch_code_for_url, is_supported_url
 
@@ -24,7 +27,7 @@ def _is_file(path: Path) -> bool:
         return False
 
 
-class ImportError_(ValueError):
+class ImportError_(ToolError, ValueError):
     pass
 
 
@@ -44,13 +47,14 @@ async def load_build(bridge: BridgeProcess, source: str, name: str | None = None
     maybe_path = Path(source)
     if _is_file(maybe_path):
         if maybe_path.suffix.lower() != ".xml":
-            raise ImportError_(f"expected a .xml build file, got: {maybe_path}")
+            # A saved share code or link (e.g. a long paste kept as a .txt file).
+            return await load_build(bridge, maybe_path.read_text(encoding="utf-8"), name or maybe_path.stem)
         xml_text = maybe_path.read_text(encoding="utf-8")
         return await bridge.call("load_build_xml", {"xml": xml_text, "name": name or maybe_path.stem})
 
     if _URL_RE.search(source):
         if "poe.ninja" in source.lower() and "/pob/" not in source.lower():
-            raise NotImplementedError(
+            raise ImportError_(
                 "importing a live poe.ninja *character* profile (as opposed to a poe.ninja pob-link) "
                 "is not implemented yet -- it needs the official character API, which pob-mcp does not "
                 "integrate with in this version. Export the character to a PoB code/link first."
@@ -61,7 +65,10 @@ async def load_build(bridge: BridgeProcess, source: str, name: str | None = None
                 "poe2db.tw, Pastebin.com, PastebinP.com, Rentry.co. For anything else, download the build "
                 "as a .xml file or copy its PoB export code instead."
             )
-        code = await fetch_code_for_url(source)
+        try:
+            code = await fetch_code_for_url(source)
+        except (ValueError, httpx.HTTPError) as exc:
+            raise ImportError_(f"could not fetch the build from {source}: {exc}") from exc
         return await bridge.call("load_build_code", {"code": code, "name": name or ""})
 
     # Otherwise assume it's a raw pasted PoB export code.
