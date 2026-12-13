@@ -138,6 +138,11 @@ def locate_builds_dir(pob: PobInstall, explicit: str | os.PathLike[str] | None =
     candidate = explicit or os.environ.get("POB_MCP_BUILDS_DIR")
     if candidate:
         p = Path(candidate).expanduser().resolve()
+        if not explicit and not p.exists():
+            try:  # the configured folder: created on first use, so listing works from day one
+                p.mkdir(parents=True)
+            except OSError:
+                return None
         return p if p.is_dir() else None
 
     for portable in (pob.src_dir / "Builds", pob.src_dir.parent / "Builds"):

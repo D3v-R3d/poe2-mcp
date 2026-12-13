@@ -1,3 +1,21 @@
+> **Fork maintained for [mk1](https://github.com/D3v-R3d/Project_mk1)** — the original
+> [juddisjudd/pob-mcp](https://github.com/juddisjudd/pob-mcp) was archived on Dec 1, 2026.
+> Changes in this fork (package `pob2-mcp`):
+>
+> - works with Path of Building PoE2 **v2.49.x** (tree copy and item sets rewritten for the
+>   current PoB internals, invalid class ids refused, unparsable items reported cleanly);
+> - the Lua bridge ships **inside the package**, so it runs straight from
+>   `uvx --from git+https://github.com/D3v-R3d/pob-mcp@<ref> pob2-mcp`;
+> - **Linux**: system zlib is found automatically (`libz.so.1`), no Windows DLL needed;
+> - **market prices** from poe.ninja's public PoE2 economy API: `price_check`, `list_leagues`;
+> - `export_build(to_file=…)` with a bare name saves into `POB_MCP_BUILDS_DIR` (created on
+>   first use), so successive exports of a character can be compared.
+>
+> Linux prerequisites: `apt install luajit luarocks build-essential && luarocks install luautf8`,
+> and a PathOfBuilding-PoE2 checkout (`git clone --depth 1 --branch v2.49.3
+> https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2`) passed as
+> `POB_MCP_SOURCE_DIR`.
+
 # pob-mcp
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE.md)
