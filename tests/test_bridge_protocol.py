@@ -112,7 +112,7 @@ async def test_select_class_rolls_back_cleanly_on_invalid_id(bridge: BridgeProce
     before = await bridge.call("get_character")
 
     with pytest.raises(BridgeError):
-        await bridge.call("select_class", {"classId": 999})  # not a valid class id
+        await bridge.call("select_class", {"classId": 99})  # not a valid class id
 
     after = await bridge.call("get_character")
     assert after == before, "a failed select_class must not leave the build partially changed"
@@ -217,8 +217,8 @@ async def test_item_set_management_round_trip(bridge: BridgeProcess) -> None:
         "equip_item_raw",
         {
             "text": (
-                "Rarity: RARE\nDoom Pendant\nGold Amulet\n"
-                "+40 to maximum Life\n"
+                "The Anvil\nBloodstone Amulet\nVariant: Current\nImplicits: 1\n"
+                "{tags:life}+(30-40) to maximum Life\n"
             )
         },
     )

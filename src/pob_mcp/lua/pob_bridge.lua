@@ -39,6 +39,19 @@ local function stderrPrint(...)
 end
 _G.print = stderrPrint
 
+-- PoB2 0.24+ ships the full host API (SimpleGraphic) as headless stubs in
+-- _SimpleGraphic.def.lua: load it first so any host function newer PoB code calls
+-- exists; every definition below (callbacks, real Deflate/Inflate, module
+-- loading, stderr printing) then overrides its stub.
+do
+	local defs = io.open("_SimpleGraphic.def.lua", "r")
+	if defs then
+		defs:close()
+		dofile("_SimpleGraphic.def.lua")
+		_G.print = stderrPrint
+	end
+end
+
 local function writeFrame(obj)
 	io.stdout:write(json.encode(obj), "\n")
 	io.stdout:flush()
@@ -289,10 +302,10 @@ end
 local Z_OK, Z_STREAM_END, Z_NO_FLUSH, Z_FINISH, Z_DEFLATED = 0, 1, 0, 4, 8
 local ZLIB_VERSION = "1.2.11" -- only the major digit is actually checked by zlib
 
-local function ffiDeflate(data)
+local function ffiDeflate(data, isGzip)
 	if not zlib then error("zlib is not available on this system", 0) end
 	local strm = ffi.new("pob_mcp_z_stream")
-	local ret = zlib.deflateInit2_(strm, 9, Z_DEFLATED, 15, 8, 0, ZLIB_VERSION, ffi.sizeof(strm))
+	local ret = zlib.deflateInit2_(strm, 9, Z_DEFLATED, isGzip and 31 or 15, 8, 0, ZLIB_VERSION, ffi.sizeof(strm))
 	if ret ~= Z_OK then error("deflateInit2_ failed: code " .. ret, 0) end
 	local inBuf = ffi.new("uint8_t[?]", #data, data)
 	strm.next_in = inBuf
@@ -352,8 +365,8 @@ local function ffiInflate(data, windowBits)
 	return table.concat(chunks)
 end
 
-function Deflate(data)
-	local ok, result = pcall(ffiDeflate, data)
+function Deflate(data, isGzip)
+	local ok, result = pcall(ffiDeflate, data, isGzip)
 	if ok then
 		return result
 	end
@@ -804,15 +817,7 @@ methods.copy_spec = function(params)
 	ensureBuildLoaded()
 	local sourceIndex = tonumber(params and params.sourceIndex) or build.treeTab.activeSpec
 	if not build.treeTab.specList[sourceIndex] then error("unknown spec index " .. tostring(sourceIndex), 0) end
-	-- PoB has no CopyTree any more: copy through the spec's own undo state, the way
-	-- TreeTab:ConvertToVersion clones a spec.
-	local source = build.treeTab.specList[sourceIndex]
-	local newSpec = new("PassiveSpec", build, source.treeVersion)
-	newSpec.title = (params and params.title) or ((source.title or "Default") .. " (copy)")
-	newSpec.jewels = copyTable(source.jewels)
-	newSpec:RestoreUndoState(source:CreateUndoState(), source.treeVersion)
-	newSpec:BuildClusterJewelGraphs()
-	table.insert(build.treeTab.specList, newSpec)
+	build.treeTab:CopyTree(sourceIndex, params and params.title)
 	local newIndex = #build.treeTab.specList
 	if not params or params.activate ~= false then
 		build.treeTab:SetActiveSpec(newIndex)
@@ -894,11 +899,7 @@ end
 
 methods.create_item_set = function(params)
 	ensureBuildLoaded()
-	-- NewItemSet(itemSetId) no longer takes a title nor lists the set: the UI's
-	-- ItemSetListControl does both, so mirror it here.
-	local newSet = build.itemsTab:NewItemSet()
-	newSet.title = (params and params.title) or "New Set"
-	table.insert(build.itemsTab.itemSetOrderList, newSet.id)
+	local newSet = build.itemsTab:NewItemSet(nil, (params and params.title) or "New Set")
 	if not params or params.activate ~= false then
 		build.itemsTab:SetActiveItemSet(newSet.id)
 	end
@@ -910,19 +911,7 @@ methods.copy_item_set = function(params)
 	ensureBuildLoaded()
 	local sourceId = tonumber(params and params.sourceId) or build.itemsTab.activeItemSetId
 	if not build.itemsTab.itemSets[sourceId] then error("unknown item set id " .. tostring(sourceId), 0) end
-	-- Same as the UI's Copy button (ItemSetListControl): a deep copy under a free id.
-	-- The active set's slots live on the slot controls until SetActiveItemSet saves them.
-	if sourceId == build.itemsTab.activeItemSetId then
-		build.itemsTab:SetActiveItemSet(sourceId)
-	end
-	local newSet = copyTable(build.itemsTab.itemSets[sourceId])
-	newSet.id = 1
-	while build.itemsTab.itemSets[newSet.id] do
-		newSet.id = newSet.id + 1
-	end
-	newSet.title = (params and params.title) or ((newSet.title or "Default") .. " (copy)")
-	build.itemsTab.itemSets[newSet.id] = newSet
-	table.insert(build.itemsTab.itemSetOrderList, newSet.id)
+	local newSet = build.itemsTab:CopyItemSet(sourceId, params and params.title)
 	if not params or params.activate ~= false then
 		build.itemsTab:SetActiveItemSet(newSet.id)
 	end
@@ -936,7 +925,7 @@ methods.rename_item_set = function(params)
 	if not id then error("params.id is required", 0) end
 	if not build.itemsTab.itemSets[id] then error("unknown item set id " .. tostring(params.id), 0) end
 	if not params.title then error("params.title is required", 0) end
-	build.itemsTab.itemSets[id].title = params.title
+	build.itemsTab:RenameItemSet(id, params.title)
 	return { ok = true }
 end
 
@@ -953,13 +942,10 @@ methods.delete_item_set = function(params)
 			break
 		end
 	end
-	-- Same as the UI's Delete (ItemSetListControl:OnSelDelete).
-	table.remove(build.itemsTab.itemSetOrderList, orderIndex)
-	build.itemsTab.itemSets[id] = nil
-	if id == build.itemsTab.activeItemSetId then
-		build.itemsTab.activeItemSet = nil -- nothing to save back from a deleted set
-		build.itemsTab:SetActiveItemSet(build.itemsTab.itemSetOrderList[math.max(1, orderIndex - 1)])
-	end
+	build.itemsTab:DeleteItemSet(id, orderIndex)
+	-- SetActiveItemSet falls back to itemSetOrderList[1] on its own if the id we just
+	-- deleted was the active one, so this is safe to call unconditionally.
+	build.itemsTab:SetActiveItemSet(build.itemsTab.activeItemSetId)
 	refreshBuild()
 	return { ok = true }
 end
