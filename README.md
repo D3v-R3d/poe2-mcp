@@ -5,7 +5,7 @@
 > - works with Path of Building PoE2 **v2.49.x** (tree copy and item sets rewritten for the
 >   current PoB internals, invalid class ids refused, unparsable items reported cleanly);
 > - the Lua bridge ships **inside the package**, so it runs straight from
->   `uvx --from git+https://github.com/D3v-R3d/pob-mcp@<ref> pob2-mcp`;
+>   `uvx --from git+https://github.com/D3v-R3d/poe2-mcp@<ref> pob2-mcp`;
 > - **Linux**: system zlib is found automatically (`libz.so.1`), no Windows DLL needed;
 > - **market prices** from poe.ninja's public PoE2 economy API: `price_check`, `list_leagues`;
 > - `export_build(to_file=…)` with a bare name saves into `POB_MCP_BUILDS_DIR` (created on

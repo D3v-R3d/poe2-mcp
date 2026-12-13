@@ -16,7 +16,7 @@ import httpx
 from mcp.server.mcpserver import MCPServer
 
 API = "https://poe.ninja/poe2/api/economy"
-USER_AGENT = "pob2-mcp (+https://github.com/D3v-R3d/pob-mcp)"
+USER_AGENT = "pob2-mcp (+https://github.com/D3v-R3d/poe2-mcp)"
 CACHE_SECONDS = 1800
 CATEGORIES = (
     "Currency",
