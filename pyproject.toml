@@ -1,11 +1,12 @@
 [project]
-name = "pob-mcp"
-version = "0.1.0"
+name = "pob2-mcp"
+version = "0.2.0"
 description = "MCP server that drives Path of Building - PoE2's real calculation engine to load, inspect, modify, and optimize builds."
 readme = "README.md"
 license = "MIT"
 authors = [
-    { name = "Judd", email = "ipajudd@gmail.com" }
+    { name = "Judd", email = "ipajudd@gmail.com" },
+    { name = "D3v-R3d" },
 ]
 requires-python = ">=3.12"
 dependencies = [
@@ -15,6 +16,7 @@ dependencies = [
 
 [project.scripts]
 pob-mcp = "pob_mcp:main"
+pob2-mcp = "pob_mcp:main"
 
 [build-system]
 requires = ["uv_build>=0.12.1,<0.13.0"]

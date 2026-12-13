@@ -713,7 +713,11 @@ methods.select_class = function(params)
 	local snapshot = build:SaveDB("select_class_snapshot")
 	local ok, err = pcall(function()
 		if params.classId ~= nil then
-			build.spec:SelectClass(tonumber(params.classId))
+			local classId = tonumber(params.classId)
+			if not classId or not build.spec.tree.classes[classId] then
+				error("unknown class id " .. tostring(params.classId), 0)
+			end
+			build.spec:SelectClass(classId)
 		end
 		if params.ascendClassId ~= nil then
 			build.spec:SelectAscendClass(tonumber(params.ascendClassId))
@@ -793,7 +797,15 @@ methods.copy_spec = function(params)
 	ensureBuildLoaded()
 	local sourceIndex = tonumber(params and params.sourceIndex) or build.treeTab.activeSpec
 	if not build.treeTab.specList[sourceIndex] then error("unknown spec index " .. tostring(sourceIndex), 0) end
-	build.treeTab:CopyTree(sourceIndex, params and params.title)
+	-- PoB has no CopyTree any more: copy through the spec's own undo state, the way
+	-- TreeTab:ConvertToVersion clones a spec.
+	local source = build.treeTab.specList[sourceIndex]
+	local newSpec = new("PassiveSpec", build, source.treeVersion)
+	newSpec.title = (params and params.title) or ((source.title or "Default") .. " (copy)")
+	newSpec.jewels = copyTable(source.jewels)
+	newSpec:RestoreUndoState(source:CreateUndoState(), source.treeVersion)
+	newSpec:BuildClusterJewelGraphs()
+	table.insert(build.treeTab.specList, newSpec)
 	local newIndex = #build.treeTab.specList
 	if not params or params.activate ~= false then
 		build.treeTab:SetActiveSpec(newIndex)
@@ -875,7 +887,11 @@ end
 
 methods.create_item_set = function(params)
 	ensureBuildLoaded()
-	local newSet = build.itemsTab:NewItemSet(nil, (params and params.title) or "New Set")
+	-- NewItemSet(itemSetId) no longer takes a title nor lists the set: the UI's
+	-- ItemSetListControl does both, so mirror it here.
+	local newSet = build.itemsTab:NewItemSet()
+	newSet.title = (params and params.title) or "New Set"
+	table.insert(build.itemsTab.itemSetOrderList, newSet.id)
 	if not params or params.activate ~= false then
 		build.itemsTab:SetActiveItemSet(newSet.id)
 	end
@@ -887,7 +903,19 @@ methods.copy_item_set = function(params)
 	ensureBuildLoaded()
 	local sourceId = tonumber(params and params.sourceId) or build.itemsTab.activeItemSetId
 	if not build.itemsTab.itemSets[sourceId] then error("unknown item set id " .. tostring(sourceId), 0) end
-	local newSet = build.itemsTab:CopyItemSet(sourceId, params and params.title)
+	-- Same as the UI's Copy button (ItemSetListControl): a deep copy under a free id.
+	-- The active set's slots live on the slot controls until SetActiveItemSet saves them.
+	if sourceId == build.itemsTab.activeItemSetId then
+		build.itemsTab:SetActiveItemSet(sourceId)
+	end
+	local newSet = copyTable(build.itemsTab.itemSets[sourceId])
+	newSet.id = 1
+	while build.itemsTab.itemSets[newSet.id] do
+		newSet.id = newSet.id + 1
+	end
+	newSet.title = (params and params.title) or ((newSet.title or "Default") .. " (copy)")
+	build.itemsTab.itemSets[newSet.id] = newSet
+	table.insert(build.itemsTab.itemSetOrderList, newSet.id)
 	if not params or params.activate ~= false then
 		build.itemsTab:SetActiveItemSet(newSet.id)
 	end
@@ -901,7 +929,7 @@ methods.rename_item_set = function(params)
 	if not id then error("params.id is required", 0) end
 	if not build.itemsTab.itemSets[id] then error("unknown item set id " .. tostring(params.id), 0) end
 	if not params.title then error("params.title is required", 0) end
-	build.itemsTab:RenameItemSet(id, params.title)
+	build.itemsTab.itemSets[id].title = params.title
 	return { ok = true }
 end
 
@@ -918,10 +946,13 @@ methods.delete_item_set = function(params)
 			break
 		end
 	end
-	build.itemsTab:DeleteItemSet(id, orderIndex)
-	-- SetActiveItemSet falls back to itemSetOrderList[1] on its own if the id we just
-	-- deleted was the active one, so this is safe to call unconditionally.
-	build.itemsTab:SetActiveItemSet(build.itemsTab.activeItemSetId)
+	-- Same as the UI's Delete (ItemSetListControl:OnSelDelete).
+	table.remove(build.itemsTab.itemSetOrderList, orderIndex)
+	build.itemsTab.itemSets[id] = nil
+	if id == build.itemsTab.activeItemSetId then
+		build.itemsTab.activeItemSet = nil -- nothing to save back from a deleted set
+		build.itemsTab:SetActiveItemSet(build.itemsTab.itemSetOrderList[math.max(1, orderIndex - 1)])
+	end
 	refreshBuild()
 	return { ok = true }
 end
@@ -929,9 +960,11 @@ end
 methods.equip_item_raw = function(params)
 	ensureBuildLoaded()
 	if not params or not params.text then error("params.text (raw item text) is required", 0) end
-	local item = new("Item", params.text)
-	item:BuildAndParseRaw()
-	if not item.base then
+	local parsed, item = pcall(new, "Item", params.text)
+	if parsed then
+		parsed = pcall(item.BuildAndParseRaw, item)
+	end
+	if not parsed or not item.base then
 		error("could not parse item text (unrecognised base type or format)", 0)
 	end
 	build.itemsTab:AddItem(item, true)

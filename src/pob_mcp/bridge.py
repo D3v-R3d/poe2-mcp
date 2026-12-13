@@ -9,6 +9,7 @@ goal is better served by simple, race-free sequencing than by pipelining.
 from __future__ import annotations
 
 import asyncio
+import ctypes.util
 import json
 import logging
 import os
@@ -19,7 +20,8 @@ from .locate import PobInstall
 
 logger = logging.getLogger("pob_mcp.bridge")
 
-BRIDGE_LUA_PATH = Path(__file__).resolve().parent.parent.parent / "lua" / "pob_bridge.lua"
+# Shipped inside the package (src/pob_mcp/lua), so an installed copy (uvx, pip) finds it too.
+BRIDGE_LUA_PATH = Path(__file__).resolve().parent / "lua" / "pob_bridge.lua"
 
 DEFAULT_TIMEOUT = 30.0
 # asyncio.StreamReader.readline() defaults to a 64KB limit, which a single JSON-RPC
@@ -27,6 +29,17 @@ DEFAULT_TIMEOUT = 30.0
 # oversized line raises inside the reader task and gets misreported as "bridge
 # process exited" on every pending call, when the process is actually still alive.
 STREAM_LIMIT = 32 * 1024 * 1024
+
+
+def _default_zlib(runtime_dir: Path) -> str:
+    """PoB's bundled zlib1.dll on Windows; elsewhere the system zlib (``libz.so.1``,
+    ``libz.dylib``), unless POB_MCP_ZLIB_PATH names one."""
+    if explicit := os.environ.get("POB_MCP_ZLIB_PATH"):
+        return explicit
+    bundled = runtime_dir / "zlib1.dll"
+    if bundled.is_file():
+        return bundled.as_posix()
+    return ctypes.util.find_library("z") or "libz.so.1"
 
 
 class BridgeError(RuntimeError):
@@ -62,7 +75,7 @@ class BridgeProcess:
         runtime_dir = self._pob.runtime_dir.as_posix()
         env["LUA_PATH"] = f"{runtime_dir}/lua/?.lua;{runtime_dir}/lua/?/init.lua;;"
         env["LUA_CPATH"] = f"{runtime_dir}/?.dll;{runtime_dir}/?.so;;"
-        env["POB_MCP_ZLIB_PATH"] = self._zlib_path or f"{runtime_dir}/zlib1.dll"
+        env["POB_MCP_ZLIB_PATH"] = self._zlib_path or _default_zlib(self._pob.runtime_dir)
         logger.info("starting bridge: %s %s (cwd=%s)", self._luajit_path, BRIDGE_LUA_PATH, self._pob.src_dir)
         self._proc = await asyncio.create_subprocess_exec(
             self._luajit_path,

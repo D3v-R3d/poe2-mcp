@@ -48,7 +48,8 @@ mcp = MCPServer(
         "select/create/copy/rename/delete for each) to manage a build's alternate passive tree "
         "specs and gear sets, compare_builds to diff two builds, export_build to get XML or a "
         "shareable code back out, and optimize_build to run a goal-directed (damage/defence/"
-        "balanced) search over the tree, support gems, and local unique items."
+        "balanced) search over the tree, support gems, and local unique items. price_check and "
+        "list_leagues give current-league market prices (poe.ninja) to cost an upgrade."
     ),
     lifespan=app_lifespan,
 )
@@ -61,6 +62,7 @@ from . import (  # noqa: E402
     tools_inspect,
     tools_local,
     tools_mutate,
+    tools_prices,
     tools_specs,
     tools_treesearch,
 )
@@ -73,6 +75,7 @@ tools_specs.register(mcp)
 tools_compare.register(mcp)
 tools_export.register(mcp)
 tools_local.register(mcp)
+tools_prices.register(mcp)
 optimizer_tool.register(mcp)
 
 
