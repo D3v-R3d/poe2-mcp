@@ -220,7 +220,9 @@ function require(name)
 end
 
 -- ===========================================================================
--- Real Deflate/Inflate via LuaJIT FFI + zlib (raw deflate, wbits=-15).
+-- Real Deflate/Inflate via LuaJIT FFI + zlib, in the zlib format (with header)
+-- that PoB's native host uses: share codes start with "eN" (0x78 0xDA). Inflate
+-- also accepts gzip and, as a last resort, raw deflate.
 --
 -- Needed for: build import/export codes (paste-code and share-code flows)
 -- and Timeless Jewel lookup tables (src/Modules/DataLegionLookUpTableHelper.lua),
@@ -290,7 +292,7 @@ local ZLIB_VERSION = "1.2.11" -- only the major digit is actually checked by zli
 local function ffiDeflate(data)
 	if not zlib then error("zlib is not available on this system", 0) end
 	local strm = ffi.new("pob_mcp_z_stream")
-	local ret = zlib.deflateInit2_(strm, 9, Z_DEFLATED, -15, 8, 0, ZLIB_VERSION, ffi.sizeof(strm))
+	local ret = zlib.deflateInit2_(strm, 9, Z_DEFLATED, 15, 8, 0, ZLIB_VERSION, ffi.sizeof(strm))
 	if ret ~= Z_OK then error("deflateInit2_ failed: code " .. ret, 0) end
 	local inBuf = ffi.new("uint8_t[?]", #data, data)
 	strm.next_in = inBuf
@@ -315,10 +317,10 @@ local function ffiDeflate(data)
 	return table.concat(chunks)
 end
 
-local function ffiInflate(data)
+local function ffiInflate(data, windowBits)
 	if not zlib then error("zlib is not available on this system", 0) end
 	local strm = ffi.new("pob_mcp_z_stream")
-	local ret = zlib.inflateInit2_(strm, -15, ZLIB_VERSION, ffi.sizeof(strm))
+	local ret = zlib.inflateInit2_(strm, windowBits, ZLIB_VERSION, ffi.sizeof(strm))
 	if ret ~= Z_OK then error("inflateInit2_ failed: code " .. ret, 0) end
 	local inBuf = ffi.new("uint8_t[?]", #data, data)
 	strm.next_in = inBuf
@@ -359,7 +361,12 @@ function Deflate(data)
 	return ""
 end
 function Inflate(data)
-	local ok, result = pcall(ffiInflate, data)
+	-- 15 + 32: zlib or gzip header, detected by zlib; then raw deflate (-15).
+	local ok, result = pcall(ffiInflate, data, 47)
+	if ok and result ~= "" then
+		return result
+	end
+	ok, result = pcall(ffiInflate, data, -15)
 	if ok then
 		return result
 	end

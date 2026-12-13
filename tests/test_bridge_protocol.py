@@ -243,3 +243,25 @@ async def test_item_set_management_round_trip(bridge: BridgeProcess) -> None:
     remaining_ids = {s["id"] for s in (await bridge.call("list_item_sets"))["itemSets"]}
     assert created["id"] not in remaining_ids
     assert len(remaining_ids) == 2
+
+
+@pytest.mark.asyncio
+async def test_codes_use_pob_s_zlib_format_both_ways(bridge: BridgeProcess) -> None:
+    """PoB's share codes are zlib streams with a header ("eN..."), base64 url-safe. A
+    code made the way PoB makes it must load, and an exported code must look the same."""
+    import base64
+    import zlib
+
+    await bridge.call("new_build", {"name": "pob-mcp test"})
+    await bridge.call("select_class", {"classId": 2})
+    xml = (await bridge.call("save_build_xml"))["xml"]
+    code = base64.urlsafe_b64encode(zlib.compress(xml.encode("utf-8"), 9)).decode()
+    assert code.startswith("eN")
+
+    await bridge.call("new_build", {"name": "other"})
+    await bridge.call("load_build_code", {"code": code})
+    assert (await bridge.call("save_build_xml"))["xml"].count("<Spec") >= 1
+
+    exported = (await bridge.call("save_build_code"))["code"]
+    assert exported.startswith("eN")
+    assert b"<PathOfBuilding" in zlib.decompress(base64.urlsafe_b64decode(exported))
