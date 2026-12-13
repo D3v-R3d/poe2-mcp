@@ -217,7 +217,7 @@ async def test_item_set_management_round_trip(bridge: BridgeProcess) -> None:
         "equip_item_raw",
         {
             "text": (
-                "The Anvil\nBloodstone Amulet\nVariant: Current\nImplicits: 1\n"
+                "Rarity: UNIQUE\nThe Anvil\nBloodstone Amulet\nVariant: Current\nImplicits: 1\n"
                 "{tags:life}+(30-40) to maximum Life\n"
             )
         },

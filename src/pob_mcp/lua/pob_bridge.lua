@@ -797,9 +797,19 @@ methods.select_spec = function(params)
 	return { ok = true }
 end
 
+-- PoB2 0.25 builds a spec in two steps (new("PassiveSpec"):PassiveSpec(build, version));
+-- older versions took the arguments in new() directly.
+local function newPassiveSpec(owner, treeVersion)
+	local ok, spec = pcall(new, "PassiveSpec", owner, treeVersion)
+	if ok then
+		return spec
+	end
+	return new("PassiveSpec"):PassiveSpec(owner, treeVersion)
+end
+
 methods.create_spec = function(params)
 	ensureBuildLoaded()
-	local newSpec = new("PassiveSpec", build, build.spec.treeVersion)
+	local newSpec = newPassiveSpec(build, build.spec.treeVersion)
 	newSpec.title = (params and params.title) or "New Tree"
 	newSpec:SelectClass(build.spec.curClassId)
 	newSpec:SelectAscendClass(build.spec.curAscendClassId)
