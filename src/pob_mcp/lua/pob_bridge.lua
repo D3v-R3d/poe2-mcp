@@ -964,11 +964,13 @@ methods.equip_item_raw = function(params)
 	ensureBuildLoaded()
 	if not params or not params.text then error("params.text (raw item text) is required", 0) end
 	local parsed, item = pcall(new, "Item", params.text)
-	if parsed then
-		parsed = pcall(item.BuildAndParseRaw, item)
+	local why = parsed and "" or (": " .. tostring(item))
+	if parsed and item.base then
+		local rebuilt, err = pcall(item.BuildAndParseRaw, item)
+		parsed, why = rebuilt, rebuilt and "" or (": " .. tostring(err))
 	end
-	if not parsed or not item.base then
-		error("could not parse item text (unrecognised base type or format)", 0)
+	if not parsed or type(item) ~= "table" or not item.base then
+		error("could not parse item text (unrecognised base type or format" .. why .. ")", 0)
 	end
 	build.itemsTab:AddItem(item, true)
 	local slotName = params.slot
