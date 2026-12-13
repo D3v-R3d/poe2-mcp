@@ -52,6 +52,23 @@ do
 	end
 end
 
+-- PoB2 0.25 constructs objects in two steps, new("Item"):Item(raw), and refuses
+-- arguments to new(); older versions took them in new("Item", raw) directly.
+function construct(className, ...)
+	-- Old syntax first: on 0.25 it fails at once ("Extra argument passed to new()"),
+	-- before any constructor runs; calling new(className) bare on an older version
+	-- would run its constructor without arguments.
+	local ok, object = pcall(new, className, ...)
+	if ok then
+		return object
+	end
+	if not tostring(object):find("Extra argument", 1, true) then
+		error(object, 0)
+	end
+	object = new(className)
+	return object[className](object, ...)
+end
+
 local function writeFrame(obj)
 	io.stdout:write(json.encode(obj), "\n")
 	io.stdout:flush()
@@ -797,19 +814,9 @@ methods.select_spec = function(params)
 	return { ok = true }
 end
 
--- PoB2 0.25 builds a spec in two steps (new("PassiveSpec"):PassiveSpec(build, version));
--- older versions took the arguments in new() directly.
-local function newPassiveSpec(owner, treeVersion)
-	local ok, spec = pcall(new, "PassiveSpec", owner, treeVersion)
-	if ok then
-		return spec
-	end
-	return new("PassiveSpec"):PassiveSpec(owner, treeVersion)
-end
-
 methods.create_spec = function(params)
 	ensureBuildLoaded()
-	local newSpec = newPassiveSpec(build, build.spec.treeVersion)
+	local newSpec = construct("PassiveSpec", build, build.spec.treeVersion)
 	newSpec.title = (params and params.title) or "New Tree"
 	newSpec:SelectClass(build.spec.curClassId)
 	newSpec:SelectAscendClass(build.spec.curAscendClassId)
@@ -963,7 +970,7 @@ end
 methods.equip_item_raw = function(params)
 	ensureBuildLoaded()
 	if not params or not params.text then error("params.text (raw item text) is required", 0) end
-	local parsed, item = pcall(new, "Item", params.text)
+	local parsed, item = pcall(construct, "Item", params.text)
 	local why = parsed and "" or (": " .. tostring(item))
 	if parsed and item.base then
 		local rebuilt, err = pcall(item.BuildAndParseRaw, item)
@@ -1146,7 +1153,7 @@ local function getUniquesForSlot(slotName)
 	for _, list in pairs(data.uniques) do
 		for _, raw in ipairs(list) do
 			local ok = pcall(function()
-				local item = new("Item", raw)
+				local item = construct("Item", raw)
 				item:BuildAndParseRaw()
 				if item.base then
 					local ok2, primarySlot = pcall(function() return item:GetPrimarySlot() end)
