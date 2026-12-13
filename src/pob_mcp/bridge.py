@@ -74,7 +74,10 @@ class BridgeProcess:
         # rather than a fixed relative guess that only holds for one layout.
         runtime_dir = self._pob.runtime_dir.as_posix()
         env["LUA_PATH"] = f"{runtime_dir}/lua/?.lua;{runtime_dir}/lua/?/init.lua;;"
-        env["LUA_CPATH"] = f"{runtime_dir}/?.dll;{runtime_dir}/?.so;;"
+        # PoB's runtime/ only holds Windows DLLs: elsewhere, trying lua-utf8.dll first
+        # fails ("invalid ELF header") before the system luautf8 is reached.
+        native = "?.dll" if os.name == "nt" else "?.so"
+        env["LUA_CPATH"] = f"{runtime_dir}/{native};;"
         env["POB_MCP_ZLIB_PATH"] = self._zlib_path or _default_zlib(self._pob.runtime_dir)
         logger.info("starting bridge: %s %s (cwd=%s)", self._luajit_path, BRIDGE_LUA_PATH, self._pob.src_dir)
         self._proc = await asyncio.create_subprocess_exec(
