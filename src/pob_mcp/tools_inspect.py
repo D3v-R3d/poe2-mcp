@@ -7,6 +7,7 @@ from mcp.server.mcpserver import Context, MCPServer
 
 from .app_context import get_manager
 from .importers import load_build as _load_build_impl
+from .sheets import save_sheet
 
 
 KEY_STATS = frozenset(
@@ -38,6 +39,8 @@ def register(mcp: MCPServer) -> None:
         stats = await bridge.call("get_stats")
         character = await bridge.call("get_character")
         key = {k: v for k, v in stats["stats"].items() if k in KEY_STATS}
+        origin = source.strip() if source.strip().lower().startswith("http") else "import"
+        await save_sheet(bridge, key, origin, name)
         return {"loaded": True, "character": character, "stats": key}
 
     @mcp.tool()

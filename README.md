@@ -10,7 +10,10 @@
 > - **Linux**: system zlib is found automatically (`libz.so.1`), no Windows DLL needed;
 > - **market prices** from poe.ninja's public PoE2 economy API: `price_check`, `list_leagues`;
 > - `export_build(to_file=…)` with a bare name saves into `POB_MCP_BUILDS_DIR` (created on
->   first use), so successive exports of a character can be compared.
+>   first use), so successive exports of a character can be compared;
+> - **build sheets**: each `load_build` also writes `POB_MCP_BUILDS_DIR/sheets/<time>-<name>.json`
+>   (character, key stats, equipment with every mod, skill groups with their gems), so a
+>   host application can show a pobb.in-style build page without running PoB itself.
 >
 > Linux prerequisites: PoB2 0.24+ uses compound assignment (`x += 1`), so it needs
 > **LuaJIT 2.1 rolling** built from source (distribution packages are too old), the

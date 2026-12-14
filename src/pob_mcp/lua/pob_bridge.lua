@@ -885,6 +885,121 @@ methods.list_slots = function()
 	return { slots = slots }
 end
 
+-- Everything a build page shows (equipment with its mods, skills with their gems),
+-- in one call: what a pobb.in/Maxroll-style sheet needs, nothing for the model.
+
+local function modLines(item, lines, kind)
+	local out = json.array({ })
+	for _, modLine in ipairs(lines or { }) do
+		if item:CheckModLineVariant(modLine) then
+			local ok, text = pcall(itemLib.formatModLine, modLine, false, true)
+			if not ok then text = modLine.line end
+			if text then
+				text = text:gsub("%^x%x%x%x%x%x%x", ""):gsub("%^%d", "")
+				local flavour = kind
+				if modLine.fractured then flavour = "fractured"
+				elseif modLine.crafted then flavour = "crafted"
+				elseif modLine.desecrated then flavour = "desecrated"
+				elseif modLine.mutated then flavour = "mutated" end
+				out[#out + 1] = { text = text, kind = flavour, unsupported = modLine.extra and true or false }
+			end
+		end
+	end
+	return out
+end
+
+local function itemSheet(item)
+	local sheet = {
+		name = item.title or item.name or json.null,
+		base = item.baseName or json.null,
+		rarity = item.rarity or json.null,
+		type = item.type or json.null,
+		itemLevel = item.itemLevel or json.null,
+		quality = item.quality or json.null,
+		corrupted = item.corrupted and true or false,
+		requiredLevel = item.requirements and item.requirements.level or json.null,
+		enchants = modLines(item, item.enchantModLines, "enchant"),
+		runes = modLines(item, item.runeModLines, "rune"),
+		implicits = modLines(item, item.implicitModLines, "implicit"),
+		explicits = modLines(item, item.explicitModLines, "explicit"),
+	}
+	if item.armourData then
+		local a = item.armourData
+		if (a.Armour or 0) + (a.Evasion or 0) + (a.EnergyShield or 0) + (a.BlockChance or 0) > 0 then
+			sheet.defences = {
+				armour = a.Armour or 0,
+				evasion = a.Evasion or 0,
+				energyShield = a.EnergyShield or 0,
+				block = a.BlockChance or 0,
+			}
+		end
+	end
+	local weapon = item.weaponData and item.weaponData[1]
+	if weapon and weapon.AttackRate then
+		sheet.weapon = {
+			physicalMin = weapon.PhysicalMin or 0, physicalMax = weapon.PhysicalMax or 0,
+			attackRate = weapon.AttackRate, critChance = weapon.CritChance or 0,
+			dps = weapon.TotalDPS or 0,
+		}
+	end
+	return sheet
+end
+
+methods.build_sheet = function()
+	ensureBuildLoaded()
+	local equipment = json.array({ })
+	for _, slot in ipairs(build.itemsTab.orderedSlots) do
+		local item = slot.selItemId and slot.selItemId ~= 0 and build.itemsTab.items[slot.selItemId]
+		if item and not (slot.nodeId and not build.spec.allocNodes[slot.nodeId]) then
+			local ok, sheet = pcall(itemSheet, item)
+			if ok then
+				sheet.slot = slot.slotName
+				equipment[#equipment + 1] = sheet
+			else
+				equipment[#equipment + 1] = { slot = slot.slotName, name = item.name, error = tostring(sheet) }
+			end
+		end
+	end
+	local skills = json.array({ })
+	for i, group in ipairs(build.skillsTab.socketGroupList) do
+		local gems = json.array({ })
+		for _, gem in ipairs(group.gemList) do
+			local data = gem.gemData
+			local effect = data and data.grantedEffect
+			local colour = json.null
+			if data then
+				-- A gem's colour is its main attribute requirement.
+				local str, dex, int = data.reqStr or 0, data.reqDex or 0, data.reqInt or 0
+				if str + dex + int > 0 then
+					colour = (str >= dex and str >= int and "str") or (dex >= int and "dex") or "int"
+				end
+			end
+			local name = (data and data.name) or gem.nameSpec
+			if name and name ~= "" then
+				gems[#gems + 1] = {
+					name = name,
+					level = gem.level or json.null,
+					quality = gem.quality or 0,
+					support = (effect and effect.support) and true or false,
+					enabled = gem.enabled ~= false,
+					colour = colour,
+					tags = (data and data.tagString) or json.null,
+				}
+			end
+		end
+		if #gems > 0 then
+			skills[#skills + 1] = {
+				label = (group.label ~= "" and group.label) or json.null,
+				slot = group.slot or json.null,
+				enabled = group.enabled ~= false,
+				main = build.mainSocketGroup == i,
+				gems = gems,
+			}
+		end
+	end
+	return { character = methods.get_character(), equipment = equipment, skills = skills }
+end
+
 -- A build can hold several named gear sets (PoB's item-set dropdown) and switch
 -- between them; itemsTab.slots always reflects whichever one is active, so
 -- list_slots/equip_item_raw/unequip_item already operate on the active set with

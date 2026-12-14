@@ -1,0 +1,62 @@
+"""Build sheets: a JSON snapshot of a build (character, key stats, equipment with mods,
+skills with gems) written next to the exports each time a build is loaded or exported.
+
+A host application can show them as a build page (a pobb.in/Maxroll-style view) without
+talking to PoB itself: it only reads `<POB_MCP_BUILDS_DIR>/sheets/*.json`. Nothing is written
+when POB_MCP_BUILDS_DIR is not set.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .bridge import BridgeProcess
+
+logger = logging.getLogger(__name__)
+
+SHEETS_FOLDER = "sheets"
+SHEET_VERSION = 1
+
+
+def sheets_dir() -> Path | None:
+    builds = os.environ.get("POB_MCP_BUILDS_DIR")
+    return Path(builds).expanduser() / SHEETS_FOLDER if builds else None
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:40] or "build"
+
+
+async def save_sheet(bridge: BridgeProcess, stats: dict, origin: str, name: str | None = None) -> str | None:
+    """Write the loaded build's sheet; returns its path, or None (no folder, or failure:
+    a sheet is a convenience and must never break loading a build)."""
+    folder = sheets_dir()
+    if folder is None:
+        return None
+    try:
+        sheet = await bridge.call("build_sheet")
+        character = sheet["character"]
+        label = name or " ".join(
+            str(p) for p in (character.get("ascendClassName") or character.get("className"), character.get("level")) if p
+        )
+        now = datetime.now(timezone.utc)
+        payload = {
+            "version": SHEET_VERSION,
+            "savedAt": now.isoformat(timespec="seconds"),
+            "name": label or "build",
+            "origin": origin,
+            "stats": stats,
+            **sheet,
+        }
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{now:%Y%m%d-%H%M%S}-{_slug(label)}.json"
+        path.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+        return str(path)
+    except Exception as exc:  # noqa: BLE001 - never fail the tool for a sheet
+        logger.warning("build sheet not saved: %s", exc)
+        return None
