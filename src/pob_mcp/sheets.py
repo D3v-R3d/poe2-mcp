@@ -68,6 +68,12 @@ def _add_pictures(sheet: dict) -> None:
             gem["icon"] = gem_picture(gem)
 
 
+async def _save_build(bridge: BridgeProcess, sheet: Path) -> None:
+    """The build itself (PoB XML) beside its sheet, so the very build shown can be loaded again."""
+    xml = (await bridge.call("save_build_xml"))["xml"]
+    sheet.with_suffix(".xml").write_text(xml, encoding="utf-8")
+
+
 def _latest(folder: Path) -> Path | None:
     sheets = sorted(folder.glob("*.json"))
     return sheets[-1] if sheets else None
@@ -111,11 +117,12 @@ async def save_sheet(bridge: BridgeProcess, stats: dict, origin: str, name: str 
         folder.mkdir(parents=True, exist_ok=True)
         previous = _latest(folder)
         if previous is not None and _same_build(previous, payload):
-            return str(previous)  # reloaded unchanged (e.g. back to the original after a try)
+            # Reloaded unchanged (e.g. back to the original after a try): same sheet.
+            if not previous.with_suffix(".xml").is_file():
+                await _save_build(bridge, previous)
+            return str(previous)
         path = folder / f"{now:%Y%m%d-%H%M%S}-{_slug(label)}.json"
-        # The build itself beside its sheet, so the very build shown can be loaded again.
-        xml = (await bridge.call("save_build_xml"))["xml"]
-        path.with_suffix(".xml").write_text(xml, encoding="utf-8")
+        await _save_build(bridge, path)
         path.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
         return str(path)
     except Exception as exc:  # noqa: BLE001 - never fail the tool for a sheet
