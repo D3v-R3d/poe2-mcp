@@ -32,6 +32,23 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:40] or "build"
 
 
+def _latest(folder: Path) -> Path | None:
+    sheets = sorted(folder.glob("*.json"))
+    return sheets[-1] if sheets else None
+
+
+def _same_build(path: Path, payload: dict) -> bool:
+    """Same build as the last sheet (time and origin aside)."""
+    try:
+        last = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    ignored = {"savedAt", "origin"}
+    return {k: v for k, v in last.items() if k not in ignored} == {
+        k: v for k, v in payload.items() if k not in ignored
+    }
+
+
 async def save_sheet(bridge: BridgeProcess, stats: dict, origin: str, name: str | None = None) -> str | None:
     """Write the loaded build's sheet; returns its path, or None (no folder, or failure:
     a sheet is a convenience and must never break loading a build)."""
@@ -54,6 +71,9 @@ async def save_sheet(bridge: BridgeProcess, stats: dict, origin: str, name: str 
             **sheet,
         }
         folder.mkdir(parents=True, exist_ok=True)
+        previous = _latest(folder)
+        if previous is not None and _same_build(previous, payload):
+            return str(previous)  # reloaded unchanged (e.g. back to the original after a try)
         path = folder / f"{now:%Y%m%d-%H%M%S}-{_slug(label)}.json"
         path.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
         return str(path)
