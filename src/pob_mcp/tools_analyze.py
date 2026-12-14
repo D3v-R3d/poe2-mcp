@@ -9,14 +9,50 @@ restores the build and returns the best candidates, ranked, with their measured 
 
 from __future__ import annotations
 
-from typing import Any
+import json
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Literal
 
 from mcp.server.mcpserver import Context, MCPServer
+from pydantic import BaseModel, Field
 
 from .app_context import get_manager
 
 ANALYSIS_TIMEOUT = 300.0
 TOP = 10
+KEY_GAINS = (
+    "CombinedDPS", "TotalDPS", "Life", "EnergyShield", "Mana", "Spirit", "TotalEHP", "Armour", "Evasion",
+    "FireResist", "ColdResist", "LightningResist", "ChaosResist",
+)
+IDEAS_FOLDER = "pistes"
+
+
+class Change(BaseModel):
+    """One idea to try (from an analysis, a guide, a build seen on the web...)."""
+
+    type: Literal["passive", "remove_passive", "support", "skill", "remove_skill", "main_skill", "item", "config"]
+    label: str = Field(default="", description="Where the idea comes from or what it is, kept with the result.")
+    node: int | str | None = Field(default=None, description="passive/remove_passive: node id or exact name.")
+    gem: str | None = Field(default=None, description="support/skill: gem name (as in the game).")
+    group: int | str | None = Field(default=None, description="Skill group index or active gem name (default: main).")
+    replace: str | None = Field(default=None, description="support: the gem it replaces in the group.")
+    supports: list[str] = Field(default_factory=list, description="skill: supports linked to the new skill.")
+    text: str | None = Field(default=None, description="item: the item text as copied from the game.")
+    slot: str | None = None
+    var: str | None = Field(default=None, description="config: option id (see list_config_options).")
+    value: bool | int | float | str | None = None
+
+
+def _delta(before: dict[str, float], after: dict[str, float]) -> dict[str, float]:
+    out = {}
+    for key, value in after.items():
+        if isinstance(value, (int, float)) and isinstance(before.get(key), (int, float)):
+            diff = round(value - before[key], 1)
+            if abs(diff) >= 0.1:
+                out[key] = diff
+    return out
 
 
 def _dps_key(base: dict[str, float]) -> str:
@@ -68,13 +104,17 @@ def summarise(raw: dict[str, Any]) -> dict[str, Any]:
         "main_skill_supports_to_add": additions,
         "lineage_supports_to_add": lineage,
         "quest_rewards_not_counted": quests,
+        "skills": raw.get("skills", []),
         "notes": (
             "Gains are PoB deltas from the build as it is. A passive's cost is the points of its "
             "whole path (give save_advice the target id only). supports_now: what each current "
             "support is worth (its gains if removed, so negative). supports_to_add: a support added "
             "to the main skill -- with no free socket, it replaces the weakest current one: say so. "
             "lineage_supports_to_add: rare, costly lineage gems (price them before advising). "
-            "Quest rewards: set_config var to count them if the player has done the quest."
+            "Quest rewards: set_config var to count them if the player has done the quest. "
+            "skills: each skill group's DPS if it were the main skill, and what the build loses "
+            "without it (lossWithout: a curse, buff or aura shows there); noMeasurableEffect means "
+            "PoB sees nothing it does -- a candidate to drop unless it is movement or utility."
         ),
     }
 
@@ -98,3 +138,61 @@ def register(mcp: MCPServer) -> None:
         finally:
             await bridge.call("load_build_xml", {"xml": original, "name": ""})
         return summarise(raw)
+
+    @mcp.tool()
+    async def compare_skills(ctx: Context, limit: int = 15) -> dict:
+        """Which other skills would hit harder: every active skill gem the character can use (at
+        the highest level its level allows) is measured alone as the main skill, beside the
+        current main skill without its supports, so the comparison is fair. Takes about a
+        minute; the build is restored afterwards. Use it to suggest a new main skill or to say
+        the current one is the right choice."""
+        bridge = await get_manager(ctx).primary()
+        original = (await bridge.call("save_build_xml"))["xml"]
+        try:
+            return await bridge.call("compare_skills", {"limit": limit}, timeout=ANALYSIS_TIMEOUT)
+        finally:
+            await bridge.call("load_build_xml", {"xml": original, "name": ""})
+
+    @mcp.tool()
+    async def try_changes(ctx: Context, changes: list[Change]) -> dict:
+        """Measure a list of ideas in one call, each on the build as it is (it is restored in
+        between and afterwards): allocate or refund a passive, add or swap a support, try a new
+        skill (as the main skill, with its supports), drop a skill, equip an item, set a config
+        option. Use it for ideas from guides or builds seen on the web, or anything
+        analyze_build does not cover. Results are also kept in POB_MCP_BUILDS_DIR/pistes/."""
+        bridge = await get_manager(ctx).primary()
+        original = (await bridge.call("save_build_xml"))["xml"]
+        base = (await bridge.call("get_stats", {"fields": list(KEY_GAINS)}))["stats"]
+        results = []
+        try:
+            for change in changes:
+                wanted = change.model_dump(exclude_none=True, exclude={"label"})
+                entry: dict[str, Any] = {"label": change.label, "change": wanted}
+                try:
+                    applied = await bridge.call("apply_change", {"change": wanted})
+                    after = (await bridge.call("get_stats", {"fields": list(KEY_GAINS)}))["stats"]
+                    entry |= {"applied": applied.get("applied"), "gains": _delta(base, after)}
+                except Exception as exc:  # noqa: BLE001 - one bad idea must not stop the others
+                    entry["error"] = str(exc)
+                results.append(entry)
+                await bridge.call("load_build_xml", {"xml": original, "name": ""})
+        finally:
+            await bridge.call("load_build_xml", {"xml": original, "name": ""})
+        saved = _keep_ideas(base, results)
+        return {"base": base, "results": results, "savedTo": saved}
+
+
+def _keep_ideas(base: dict[str, Any], results: list[dict[str, Any]]) -> str | None:
+    """Tested ideas and their measured results, kept for later (and for a host page)."""
+    builds = os.environ.get("POB_MCP_BUILDS_DIR")
+    if not builds:
+        return None
+    now = datetime.now(timezone.utc)
+    target = Path(builds).expanduser() / IDEAS_FOLDER / f"{now:%Y%m%d-%H%M%S}.json"
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"savedAt": now.isoformat(timespec="seconds"), "base": base, "results": results}
+        target.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        return None
+    return str(target)

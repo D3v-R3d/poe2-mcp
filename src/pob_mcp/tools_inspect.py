@@ -3,11 +3,14 @@ skills, config, and sanity checks."""
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 from mcp.server.mcpserver import Context, MCPServer
 
 from .app_context import get_manager
 from .importers import load_build as _load_build_impl
-from .sheets import save_sheet
+from .sheets import refresh_tree_layout, save_sheet
 
 
 KEY_STATS = frozenset(
@@ -21,6 +24,16 @@ KEY_STATS = frozenset(
 )
 """What load_build returns: enough to describe a build without flooding the model with
 PoB's hundreds of output fields (get_stats returns any of them)."""
+
+
+def _in_builds_folder(source: str) -> bool:
+    builds = os.environ.get("POB_MCP_BUILDS_DIR")
+    if not builds or len(source) > 4096 or "\n" in source:
+        return False
+    try:
+        return Path(source.strip()).expanduser().resolve().is_relative_to(Path(builds).expanduser().resolve())
+    except (OSError, ValueError):
+        return False
 
 
 def register(mcp: MCPServer) -> None:
@@ -40,7 +53,12 @@ def register(mcp: MCPServer) -> None:
         character = await bridge.call("get_character")
         key = {k: v for k, v in stats["stats"].items() if k in KEY_STATS}
         origin = source.strip() if source.strip().lower().startswith("http") else "import"
-        await save_sheet(bridge, key, origin, name)
+        # A file from the builds folder (an older export, a sheet's own build) is not a new
+        # build of the player's: re-reading it must not put an old build on top of the page.
+        if _in_builds_folder(source):
+            await refresh_tree_layout(bridge)
+        else:
+            await save_sheet(bridge, key, origin, name)
         return {"loaded": True, "character": character, "stats": key}
 
     @mcp.tool()

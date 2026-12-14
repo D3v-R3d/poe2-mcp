@@ -1360,8 +1360,263 @@ methods.analyze_build = function(params)
 	return {
 		base = base, passives = passives, quests = quests,
 		mainSkill = { current = current, additions = additions },
+		skills = methods.skills_report(base),
 		candidatesBeyondLimit = math.max(0, #candidates - limit),
 	}
+end
+
+-- --- Skills: what each one does, what others would do, and arbitrary changes ---
+
+local function dpsKey()
+	local output = build.calcsTab.mainOutput
+	return type(output.CombinedDPS) == "number" and "CombinedDPS" or "TotalDPS"
+end
+
+local function activeGemOf(group)
+	for _, gem in ipairs(group.gemList or { }) do
+		local effect = gem.gemData and gem.gemData.grantedEffect
+		if effect and not effect.support then return gem end
+	end
+end
+
+-- Highest level of a gem the character can use (its level requirement), or nil.
+local function gemLevelFor(gemData)
+	local levels = gemData.grantedEffect and gemData.grantedEffect.levels
+	if not levels then return nil end
+	local best
+	for level, info in pairs(levels) do
+		if (info.levelRequirement or 0) <= (build.characterLevel or 100) and (not best or level > best) then
+			best = level
+		end
+	end
+	return best
+end
+
+local function findGem(name)
+	local wanted = tostring(name or ""):lower()
+	local partial
+	for gemId, gemData in pairs(build.data.gems) do
+		local own = (gemData.name or ""):lower()
+		if own == wanted then return gemId, gemData end
+		if not partial and own:find(wanted, 1, true) then partial = { gemId, gemData } end
+	end
+	if partial then return partial[1], partial[2] end
+end
+
+local function findGroup(ref)
+	local list = build.skillsTab.socketGroupList
+	if tonumber(ref) then return list[tonumber(ref)], tonumber(ref) end
+	local wanted = tostring(ref or ""):lower()
+	for index, group in ipairs(list) do
+		local gem = activeGemOf(group)
+		if gem and gem.gemData and gem.gemData.name:lower() == wanted then return group, index end
+	end
+end
+
+local function findNode(ref)
+	if tonumber(ref) then return build.spec.nodes[tonumber(ref)] end
+	local wanted = tostring(ref or ""):lower()
+	local found
+	for _, node in pairs(build.spec.nodes) do
+		if (node.dn or ""):lower() == wanted and not node.ascendancyName then
+			if node.type == "Notable" or node.type == "Keystone" then return node end
+			found = found or node
+		end
+	end
+	return found
+end
+
+-- Every skill group with an active gem: its DPS as the main skill, and (for the others) what
+-- the build loses without it -- a curse, buff or aura shows up there; nothing at all means it
+-- does nothing PoB can measure.
+methods.skills_report = function(base)
+	ensureBuildLoaded()
+	base = base or snapshot()
+	local key = dpsKey()
+	local main = build.mainSocketGroup
+	local report = json.array({ })
+	for index, group in ipairs(build.skillsTab.socketGroupList) do
+		local gem = activeGemOf(group)
+		if gem and group.enabled ~= false then
+			local entry = { group = index, name = gem.gemData.name, level = gem.level, isMain = index == main, slot = group.slot or json.null }
+			build.mainSocketGroup = index
+			refreshBuild()
+			entry.dpsAsMain = math.floor((build.calcsTab.mainOutput[key] or 0) * 10 + 0.5) / 10
+			build.mainSocketGroup = main
+			if index ~= main then
+				group.enabled = false
+				refreshBuild()
+				entry.lossWithout = gains(snapshot(), base)
+				group.enabled = true
+				entry.noMeasurableEffect = next(entry.lossWithout) == nil
+			end
+			refreshBuild()
+			report[#report + 1] = entry
+		end
+	end
+	build.mainSocketGroup = main
+	refreshBuild()
+	return report
+end
+
+-- Every active skill gem the character can use, alone in a new group made the main skill:
+-- its DPS, beside the current main skill's DPS without its supports (a fair comparison).
+methods.compare_skills = function(params)
+	ensureBuildLoaded()
+	local limit = tonumber(params and params.limit) or 15
+	local key = dpsKey()
+	local list = build.skillsTab.socketGroupList
+	local main = build.mainSocketGroup
+	local mainGroup = list[main]
+	local present, currentName, bare = { }, json.null, json.null
+	for _, group in ipairs(list) do
+		for _, gem in ipairs(group.gemList or { }) do
+			if gem.gemData then present[gem.gemData.name] = true end
+		end
+	end
+	if mainGroup then
+		local active = activeGemOf(mainGroup)
+		currentName = active and active.gemData.name or json.null
+		local disabled = { }
+		for _, gem in ipairs(mainGroup.gemList) do
+			local effect = gem.gemData and gem.gemData.grantedEffect
+			if effect and effect.support and gem.enabled ~= false then
+				gem.enabled = false
+				disabled[#disabled + 1] = gem
+			end
+		end
+		build.skillsTab:ProcessSocketGroup(mainGroup)
+		refreshBuild()
+		bare = build.calcsTab.mainOutput[key] or 0
+		for _, gem in ipairs(disabled) do gem.enabled = true end
+		build.skillsTab:ProcessSocketGroup(mainGroup)
+	end
+	local results = { }
+	for gemId, gemData in pairs(build.data.gems) do
+		local effect = gemData.grantedEffect
+		local level = effect and not effect.support and not present[gemData.name] and gemLevelFor(gemData)
+		if level then
+			local group = { label = "", enabled = true, gemList = {
+				{ nameSpec = "", gemId = gemId, level = level, quality = 0, enabled = true },
+			} }
+			table.insert(list, group)
+			build.mainSocketGroup = #list
+			local ok = pcall(function()
+				build.skillsTab:ProcessSocketGroup(group)
+				refreshBuild()
+			end)
+			local dps = ok and build.calcsTab.mainOutput[key] or 0
+			table.remove(list)
+			build.mainSocketGroup = main
+			if type(dps) == "number" and dps > 0 then
+				-- Skills whose damage rests on something PoB assumes (corpses to detonate, a
+				-- curse to pay off, a trigger, minions...) are told apart from direct ones.
+				local tags = gemData.tags or { }
+				results[#results + 1] = {
+					gemId = gemId, name = gemData.name, level = level, tags = gemData.tagString or json.null,
+					dps = math.floor(dps * 10 + 0.5) / 10,
+					conditional = (tags.detonator or tags.payoff or tags.trigger or tags.conditional
+						or tags.meta or tags.minion) and true or false,
+				}
+			end
+		end
+	end
+	refreshBuild()
+	table.sort(results, function(a, b) return a.dps > b.dps end)
+	local direct, conditional, seen = json.array({ }), json.array({ }), { }
+	for _, result in ipairs(results) do
+		if not seen[result.name] then
+			seen[result.name] = true
+			local into = result.conditional and conditional or direct
+			if #into < (result.conditional and 5 or limit) then into[#into + 1] = result end
+		end
+	end
+	return {
+		dpsKey = key, currentMain = currentName,
+		currentMainWithoutSupports = type(bare) == "number" and math.floor(bare * 10 + 0.5) / 10 or bare,
+		candidates = direct, conditionalCandidates = conditional, measured = #results,
+		note = "Each skill alone, without supports, at the highest level the character allows. "
+			.. "conditionalCandidates rest on conditions PoB assumes met (corpses, curses, triggers, minions): "
+			.. "check them before advising.",
+	}
+end
+
+-- One change, on the build as loaded (the caller reloads the original between changes):
+-- passive / remove_passive {node}, support {gem, group?, replace?}, skill {gem, supports?}
+-- (a new group made the main skill), remove_skill {group}, main_skill {group},
+-- item {text}, config {var, value}.
+methods.apply_change = function(params)
+	ensureBuildLoaded()
+	local change = (params and params.change) or { }
+	local kind = change.type
+	local spec = build.spec
+	if kind == "passive" or kind == "remove_passive" then
+		local node = findNode(change.node)
+		if not node then error("unknown passive " .. tostring(change.node), 0) end
+		if kind == "passive" then
+			if node.alloc then error(node.dn .. " is already allocated", 0) end
+			if not node.path then error(node.dn .. " cannot be reached from this build", 0) end
+			spec:AllocNode(node)
+		else
+			if not node.alloc then error(node.dn .. " is not allocated", 0) end
+			spec:DeallocNode(node)
+		end
+		refreshBuild()
+		return { applied = kind .. " " .. node.dn }
+	elseif kind == "support" or kind == "skill" then
+		local gemId, gemData = findGem(change.gem)
+		if not gemId then error("unknown gem " .. tostring(change.gem), 0) end
+		local level = gemLevelFor(gemData) or 1
+		local instance = { nameSpec = "", gemId = gemId, level = level, quality = 0, enabled = true }
+		local list = build.skillsTab.socketGroupList
+		if kind == "skill" then
+			local group = { label = "", enabled = true, gemList = { instance } }
+			for _, support in ipairs(change.supports or { }) do
+				local supportId, supportData = findGem(support)
+				if not supportId then error("unknown gem " .. tostring(support), 0) end
+				table.insert(group.gemList, {
+					nameSpec = "", gemId = supportId, level = gemLevelFor(supportData) or 1, quality = 0, enabled = true,
+				})
+			end
+			table.insert(list, group)
+			build.mainSocketGroup = #list
+			build.skillsTab:ProcessSocketGroup(group)
+		else
+			local group = change.group and findGroup(change.group) or list[build.mainSocketGroup]
+			if not group then error("unknown skill group " .. tostring(change.group), 0) end
+			local replaced = false
+			if change.replace then
+				for index, gem in ipairs(group.gemList) do
+					if gem.gemData and gem.gemData.name:lower() == tostring(change.replace):lower() then
+						group.gemList[index] = instance
+						replaced = true
+					end
+				end
+				if not replaced then error("no gem " .. tostring(change.replace) .. " in that group", 0) end
+			else
+				table.insert(group.gemList, instance)
+			end
+			build.skillsTab:ProcessSocketGroup(group)
+		end
+		refreshBuild()
+		return { applied = kind .. " " .. gemData.name .. " level " .. level }
+	elseif kind == "remove_skill" or kind == "main_skill" then
+		local group, index = findGroup(change.group)
+		if not group then error("unknown skill group " .. tostring(change.group), 0) end
+		if kind == "remove_skill" then group.enabled = false else build.mainSocketGroup = index end
+		refreshBuild()
+		return { applied = kind .. " " .. tostring(change.group) }
+	elseif kind == "item" then
+		methods.equip_item_raw({ text = change.text, slot = change.slot })
+		return { applied = "item" }
+	elseif kind == "config" then
+		local configTab = build.configTab
+		configTab.configSets[configTab.activeConfigSetId].input[change.var] = change.value
+		configTab:BuildModList()
+		refreshBuild()
+		return { applied = "config " .. tostring(change.var) }
+	end
+	error("unknown change type " .. tostring(kind), 0)
 end
 
 -- A build can hold several named gear sets (PoB's item-set dropdown) and switch

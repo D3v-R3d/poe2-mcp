@@ -149,3 +149,16 @@ async def save_sheet(bridge: BridgeProcess, stats: dict, origin: str, name: str 
     except Exception as exc:  # noqa: BLE001 - never fail the tool for a sheet
         logger.warning("build sheet not saved: %s", exc)
         return None
+
+
+async def refresh_tree_layout(bridge: BridgeProcess) -> None:
+    """The tree layout for the loaded build's tree version, written if missing or outdated,
+    without writing a sheet (for a build re-read from the builds folder)."""
+    folder = sheets_dir()
+    if folder is None:
+        return
+    try:
+        version = ((await bridge.call("build_sheet")).get("tree") or {}).get("version")
+        await _save_tree_layout(bridge, folder.parent / TREES_FOLDER, version)
+    except Exception as exc:  # noqa: BLE001 - a layout must never break loading a build
+        logger.warning("tree layout not refreshed: %s", exc)

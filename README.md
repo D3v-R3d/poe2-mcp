@@ -27,7 +27,10 @@
 >   tied to the latest sheet;
 > - **`analyze_build`**: one call measures, with PoB's engine, the notables/keystones within
 >   reach (with their path), what each support of the main skill is worth and what other valid
->   supports would add, and the quest rewards the build does not count; ranked, build restored;
+>   supports would add, the quest rewards the build does not count, and each skill (DPS as the
+>   main skill, what the build loses without it); ranked, build restored;
+> - **`compare_skills`**: every usable active skill measured as the main skill (conditional ones
+>   apart); **`try_changes`**: a list of ideas measured in one call, kept in `pistes/`;
 > - class portraits, the centre frame, group halos and ascendancy backgrounds (PoB sprite sheets) are copied beside the tree
 >   layout.
 >

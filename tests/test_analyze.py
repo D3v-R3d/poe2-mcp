@@ -39,3 +39,19 @@ def test_supports_and_quests_keep_only_real_gains():
     assert [q["quest"] for q in result["quest_rewards_not_counted"]] == ["Candlemass"]
     assert result["dps_key"] == "TotalDPS"
     assert [s["name"] for s in result["lineage_supports_to_add"]] == ["Rakiata's Flow"]
+
+
+def test_a_file_from_the_builds_folder_is_not_a_new_build(tmp_path, monkeypatch):
+    from pob_mcp.tools_inspect import _in_builds_folder
+
+    monkeypatch.setenv("POB_MCP_BUILDS_DIR", str(tmp_path))
+    assert _in_builds_folder(str(tmp_path / "sheets" / "20261214-153111-witch-20.xml"))
+    assert _in_builds_folder(str(tmp_path / "2026-12-14-Redwan-Witch-BloodMage.xml"))
+    assert not _in_builds_folder("/home/someone/pob-code.txt")
+    assert not _in_builds_folder("eNrtXW1z2zYS")
+
+
+def test_deltas_keep_only_real_changes():
+    from pob_mcp.tools_analyze import _delta
+
+    assert _delta({"Life": 300, "TotalDPS": 80.0}, {"Life": 300, "TotalDPS": 92.4}) == {"TotalDPS": 12.4}
