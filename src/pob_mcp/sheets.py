@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import re
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -23,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 SHEETS_FOLDER = "sheets"
 TREES_FOLDER = "trees"
-LAYOUT_FORMAT = 1
+LAYOUT_FORMAT = 2
 """Raised when the tree layout file changes: files written in an older format are rewritten."""
 SHEET_VERSION = 1
 
@@ -54,9 +55,27 @@ async def _save_tree_layout(bridge: BridgeProcess, folder: Path, version: str | 
     for node in layout["nodes"]:
         node["icon"] = picture(node.get("icon"))
     folder.mkdir(parents=True, exist_ok=True)
+    _copy_class_art(bridge, layout, folder / version)
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(layout, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     temporary.replace(path)
+
+
+def _copy_class_art(bridge: BridgeProcess, layout: dict, target: Path) -> None:
+    """The sprite sheets of class portraits and ascendancy backgrounds, copied from PoB's
+    TreeData beside the layout (`trees/<version>/<file>`), for a page to draw them."""
+    source_dir = getattr(getattr(bridge, "_pob", None), "src_dir", None)
+    if source_dir is None:
+        return
+    arts = [c.get("art") for c in layout.get("classes", [])]
+    arts += [a.get("art") for c in layout.get("classes", []) for a in c.get("ascendancies", [])]
+    for file in {a["file"] for a in arts if a and re.fullmatch(r"[\w.-]+\.(webp|png|jpg)", a.get("file", ""))}:
+        source = Path(source_dir) / "TreeData" / layout["version"] / file
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target / file)
+        except OSError as exc:
+            logger.info("class art %s not copied: %s", file, exc)
 
 
 def _add_pictures(sheet: dict) -> None:

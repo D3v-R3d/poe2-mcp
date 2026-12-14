@@ -50,7 +50,7 @@ async def test_the_tree_layout_is_written_once_per_tree_version(tmp_path, monkey
     await save_sheet(bridge, {}, "import")
     await save_sheet(_Bridge(with_tree | {"name": "other"}), {}, "import")
     layout = json.loads((tmp_path / "trees" / "1_0.json").read_text(encoding="utf-8"))
-    assert layout["format"] == 1 and bridge.layouts == 1
+    assert layout["format"] == 2 and bridge.layouts == 1
     assert layout["nodes"][0]["icon"] == "https://cdn.poe2db.tw/image/Art/2DArt/SkillIcons/passives/plusdexterity.webp"
     (tmp_path / "trees" / "1_0.json").write_text('{"version":"1_0","nodes":[],"links":[]}')
     again = _Bridge(with_tree)

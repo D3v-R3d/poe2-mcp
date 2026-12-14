@@ -1120,7 +1120,55 @@ methods.tree_layout = function()
 			end
 		end
 	end
-	return { version = build.spec.treeVersion, nodes = nodes, links = links }
+	-- Class portraits (tree centre) and ascendancy backgrounds: a crop of a sprite sheet in
+	-- TreeData/<version>/, drawn centred on (x, y), `size` tree units wide (as PoB draws it).
+	local function art(background)
+		if not background or not background.image then return json.null end
+		for file, coords in pairs(tree.spriteCoords or { }) do
+			local c = coords[background.image]
+			if c then
+				return {
+					file = file, sx = c.x, sy = c.y, sw = c.w, sh = c.h,
+					x = (background.x or 0) * tree.scaleImage,
+					y = (background.y or 0) * tree.scaleImage,
+					size = 2 * (background.width or c.w) * tree.scaleImage,
+				}
+			end
+		end
+		return json.null
+	end
+	local classes = json.array({ })
+	for id, class in pairs(tree.classes or { }) do
+		local ascendancies = json.array({ })
+		for _, ascendancy in pairs(class.classes or class.ascendancies or { }) do
+			ascendancies[#ascendancies + 1] = { name = ascendancy.name or ascendancy.id, art = art(ascendancy.background) }
+		end
+		classes[#classes + 1] = { id = id, name = class.name, art = art(class.background), ascendancies = ascendancies }
+	end
+	return { version = build.spec.treeVersion, nodes = nodes, links = links, classes = classes }
+end
+
+-- For each node id: is it known, already allocated, and the shortest path of nodes to
+-- allocate to reach it from the current tree (PoB's own pathing, target included).
+methods.node_paths = function(params)
+	ensureBuildLoaded()
+	local out = json.array({ })
+	for _, raw in ipairs((params and params.ids) or { }) do
+		local id = tonumber(raw)
+		local node = id and build.spec.nodes[id]
+		local entry = {
+			id = id or json.null,
+			known = node ~= nil,
+			allocated = (node and node.alloc) and true or false,
+			path = json.array({ }),
+		}
+		if node and not node.alloc and node.path then
+			for _, step in ipairs(node.path) do entry.path[#entry.path + 1] = step.id end
+		end
+		entry.reachable = node ~= nil and (node.alloc == true or #entry.path > 0)
+		out[#out + 1] = entry
+	end
+	return { nodes = out }
 end
 
 -- A build can hold several named gear sets (PoB's item-set dropdown) and switch

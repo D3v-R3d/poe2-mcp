@@ -21,8 +21,12 @@
 >   The passive tree's geometry (node positions, kinds, stats, icons, straight or orbit-arc
 >   links, as PoB computes them) is written once per tree version to `trees/<version>.json`,
 >   and the build itself (PoB XML) is kept beside each sheet;
-> - **`save_advice`**: the model saves its recommendations (gains PoB measured, cost,
->   priority, passives to take or refund) to `advice/<time>.json`, tied to the latest sheet.
+> - **`save_advice`**: the model saves its recommendations (gains PoB measured -- advice
+>   without one is refused --, cost, priority; a passive to take gets the whole path PoB would
+>   allocate to reach it, unreachable or unknown nodes are refused) to `advice/<time>.json`,
+>   tied to the latest sheet;
+> - class portraits and ascendancy backgrounds (PoB sprite sheets) are copied beside the tree
+>   layout.
 >
 > Linux prerequisites: PoB2 0.24+ uses compound assignment (`x += 1`), so it needs
 > **LuaJIT 2.1 rolling** built from source (distribution packages are too old), the
