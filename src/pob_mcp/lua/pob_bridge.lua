@@ -984,6 +984,8 @@ methods.build_sheet = function()
 					enabled = gem.enabled ~= false,
 					colour = colour,
 					tags = (data and data.tagString) or json.null,
+					icon = (effect and effect.icon) or json.null,
+					gameId = (data and data.gameId) or json.null,
 				}
 			end
 		end

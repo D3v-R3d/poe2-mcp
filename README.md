@@ -14,6 +14,9 @@
 > - **build sheets**: each `load_build` also writes `POB_MCP_BUILDS_DIR/sheets/<time>-<name>.json`
 >   (character, key stats, equipment with every mod, skill groups with their gems), so a
 >   host application can show a pobb.in-style build page without running PoB itself.
+>   Items and gems carry an `icon` picture address: gem art from PoB's data, item art
+>   matched by name in [RePoE](https://repoe-fork.github.io/poe2/) (cached for a week),
+>   pictures served by poe2db's image CDN. Game art © Grinding Gear Games.
 >
 > Linux prerequisites: PoB2 0.24+ uses compound assignment (`x += 1`), so it needs
 > **LuaJIT 2.1 rolling** built from source (distribution packages are too old), the

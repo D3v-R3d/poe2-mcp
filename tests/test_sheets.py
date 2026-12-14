@@ -2,7 +2,21 @@
 
 import json
 
+import pytest
+
+from pob_mcp import art
 from pob_mcp.sheets import save_sheet
+
+
+@pytest.fixture(autouse=True)
+def _art_tables(monkeypatch):
+    """No download: item art comes from this table."""
+    tables = {
+        "bases": {"Shabby Hood": "Art/2DItems/Armours/Helmets/Basetypes/HelmetDex01.dds"},
+        "uniques": {"Innsmouth": "Art/2DItems/Armours/Helmets/Uniques/Innsmouth.dds"},
+        "ids": {"Metadata/Items/Gems/SupportGemChain": "Art/2DItems/Gems/New/NewSupport/ChainSupportGem.dds"},
+    }
+    monkeypatch.setattr(art, "_tables", tables)
 
 
 class _Bridge:
@@ -13,14 +27,40 @@ class _Bridge:
         assert method == "build_sheet"
         if self.error:
             raise self.error
-        return self.reply
+        return json.loads(json.dumps(self.reply))  # a fresh copy, like a real bridge reply
 
 
 SHEET = {
     "character": {"className": "Witch", "ascendClassName": "Infernalist", "level": 42},
-    "equipment": [{"slot": "Helmet", "name": "Innsmouth"}],
-    "skills": [],
+    "equipment": [
+        {"slot": "Helmet", "name": "Innsmouth", "base": "Shabby Hood", "rarity": "UNIQUE"},
+        {"slot": "Helmet", "name": "Eagle Crown", "base": "Shabby Hood", "rarity": "RARE"},
+        {"slot": "Boots", "name": "Odd Boots", "base": "Unknown Boots", "rarity": "MAGIC"},
+    ],
+    "skills": [
+        {
+            "gems": [
+                {"name": "Spark", "icon": "Art/2DArt/SkillIcons/SorceressSpark.dds"},
+                {"name": "Chain I", "support": True, "gameId": "Metadata/Items/Gems/SupportGemChain"},
+            ]
+        }
+    ],
 }
+
+
+async def test_items_and_gems_get_their_pictures(tmp_path, monkeypatch):
+    monkeypatch.setenv("POB_MCP_BUILDS_DIR", str(tmp_path))
+    path = await save_sheet(_Bridge(json.loads(json.dumps(SHEET))), {}, "import")
+    sheet = json.loads(open(path, encoding="utf-8").read())
+    icons = [i["icon"] for i in sheet["equipment"]]
+    assert icons == [
+        "https://cdn.poe2db.tw/image/Art/2DItems/Armours/Helmets/Uniques/Innsmouth.webp",
+        "https://cdn.poe2db.tw/image/Art/2DItems/Armours/Helmets/Basetypes/HelmetDex01.webp",
+        None,
+    ]
+    spark, chain = sheet["skills"][0]["gems"]
+    assert spark["icon"].endswith("/SkillIcons/SorceressSpark.webp")
+    assert chain["icon"].endswith("/NewSupport/ChainSupportGem.webp")
 
 
 async def test_a_sheet_is_written_in_the_builds_folder(tmp_path, monkeypatch):

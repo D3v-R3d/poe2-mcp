@@ -8,6 +8,7 @@ when POB_MCP_BUILDS_DIR is not set.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -15,6 +16,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .art import gem_picture, item_picture
 from .bridge import BridgeProcess
 
 logger = logging.getLogger(__name__)
@@ -30,6 +32,15 @@ def sheets_dir() -> Path | None:
 
 def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:40] or "build"
+
+
+def _add_pictures(sheet: dict) -> None:
+    """Picture addresses for items and gems (`icon`); gems arrive with their art path."""
+    for item in sheet.get("equipment", []):
+        item["icon"] = item_picture(item)
+    for group in sheet.get("skills", []):
+        for gem in group.get("gems", []):
+            gem["icon"] = gem_picture(gem)
 
 
 def _latest(folder: Path) -> Path | None:
@@ -70,6 +81,7 @@ async def save_sheet(bridge: BridgeProcess, stats: dict, origin: str, name: str 
             "stats": stats,
             **sheet,
         }
+        await asyncio.to_thread(_add_pictures, payload)
         folder.mkdir(parents=True, exist_ok=True)
         previous = _latest(folder)
         if previous is not None and _same_build(previous, payload):
