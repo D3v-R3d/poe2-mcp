@@ -58,6 +58,7 @@ mcp = MCPServer(
 # tools to this instance.
 from . import (  # noqa: E402
     tools_advice,
+    tools_analyze,
     tools_compare,
     tools_export,
     tools_inspect,
@@ -78,6 +79,7 @@ tools_export.register(mcp)
 tools_local.register(mcp)
 tools_prices.register(mcp)
 tools_advice.register(mcp)
+tools_analyze.register(mcp)
 optimizer_tool.register(mcp)
 
 

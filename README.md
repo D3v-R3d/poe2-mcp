@@ -25,7 +25,10 @@
 >   without one is refused --, cost, priority; a passive to take gets the whole path PoB would
 >   allocate to reach it, unreachable or unknown nodes are refused) to `advice/<time>.json`,
 >   tied to the latest sheet;
-> - class portraits and ascendancy backgrounds (PoB sprite sheets) are copied beside the tree
+> - **`analyze_build`**: one call measures, with PoB's engine, the notables/keystones within
+>   reach (with their path), what each support of the main skill is worth and what other valid
+>   supports would add, and the quest rewards the build does not count; ranked, build restored;
+> - class portraits, the centre frame, group halos and ascendancy backgrounds (PoB sprite sheets) are copied beside the tree
 >   layout.
 >
 > Linux prerequisites: PoB2 0.24+ uses compound assignment (`x += 1`), so it needs

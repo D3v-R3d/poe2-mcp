@@ -84,3 +84,15 @@ async def test_unknown_allocated_or_unrefundable_passives_are_reported():
     problems = await complete_paths(_Tree(), advice)
     assert len(problems) == 3 and "does not exist" in problems[0]
     assert "already allocated" in problems[1] and "not allocated" in problems[2]
+
+
+async def test_calls_close_together_add_to_the_same_list(tmp_path, monkeypatch):
+    monkeypatch.setenv("POB_MCP_BUILDS_DIR", str(tmp_path))
+    await _save(summary="Premier.", advice=[{"title": "Monter Spark", "gains": {"TotalDPS": 3}}])
+    await _save(summary="Bilan complet.", advice=[{"title": "Prendre Melding", "gains": {"EnergyShield": 99}}])
+    [saved] = (tmp_path / "advice").glob("*.json")
+    data = json.loads(saved.read_text(encoding="utf-8"))
+    assert data["summary"] == "Bilan complet."
+    assert [(a["id"], a["title"]) for a in data["advice"]] == [(1, "Monter Spark"), (2, "Prendre Melding")]
+    await _save(summary="Nouvelle.", advice=[{"title": "Autre chose", "gains": {"Life": 5}}], new_list=True)
+    assert len(list((tmp_path / "advice").glob("*.json"))) == 2

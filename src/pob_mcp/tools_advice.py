@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -51,6 +51,25 @@ class Advice(BaseModel):
 def _latest_sheet(builds: Path) -> Path | None:
     sheets = sorted((builds / SHEETS_FOLDER).glob("*.json"))
     return sheets[-1] if sheets else None
+
+
+SAME_ANALYSIS = timedelta(minutes=30)
+
+
+def _same_analysis(folder: Path, sheet: str | None, now: datetime) -> tuple[Path | None, list[dict]]:
+    """The latest advice file when it belongs to the same analysis (same build sheet, saved
+    less than half an hour ago), with its advice; otherwise (None, [])."""
+    files = sorted(folder.glob("*.json")) if folder.is_dir() else []
+    if not files:
+        return None, []
+    try:
+        data = json.loads(files[-1].read_text(encoding="utf-8"))
+        saved = datetime.fromisoformat(data["savedAt"])
+    except (OSError, ValueError, KeyError):
+        return None, []
+    if data.get("sheet") != sheet or now - saved > SAME_ANALYSIS:
+        return None, []
+    return files[-1], list(data.get("advice", []))
 
 
 def unmeasured(advice: list[Advice]) -> list[str]:
@@ -89,7 +108,7 @@ async def complete_paths(bridge, advice: list[Advice]) -> list[str]:
 
 def register(mcp: MCPServer) -> None:
     @mcp.tool()
-    async def save_advice(ctx: Context, summary: str, advice: list[Advice]) -> dict:
+    async def save_advice(ctx: Context, summary: str, advice: list[Advice], new_list: bool = False) -> dict:
         """Save your recommendations for the build last loaded, so the user can see them on
         their build page (needs POB_MCP_BUILDS_DIR). Call it once per analysis, with every
         recommendation, best first: `summary` is two or three sentences on the build's state;
@@ -97,7 +116,8 @@ def register(mcp: MCPServer) -> None:
         tried the change (get_stats before/after; at least one positive delta, never an
         estimate), its cost, a priority (1 = first), and for the tree the target passive ids to
         take (the path to them is added) or allocated ones to refund. Advice that is not
-        measured is refused: measure it, or leave it out."""
+        measured is refused: measure it, or leave it out. Calls a few minutes apart for the
+        same build add to the same list; `new_list=True` starts a fresh one."""
         builds = os.environ.get("POB_MCP_BUILDS_DIR")
         if not builds:
             raise ToolError("POB_MCP_BUILDS_DIR is not set: there is nowhere to save advice.")
@@ -121,14 +141,22 @@ def register(mcp: MCPServer) -> None:
             if problems:
                 raise ToolError("Passives to fix (nothing was saved): " + "; ".join(problems))
         now = datetime.now(timezone.utc)
+        sheet_id = sheet.stem if sheet else None
+        target, kept = _same_analysis(folder / ADVICE_FOLDER, sheet_id, now) if not new_list else (None, [])
+        if target is None:
+            stamp = now
+            target = folder / ADVICE_FOLDER / f"{stamp:%Y%m%d-%H%M%S}.json"
+            while target.exists():  # a new list in the same second as the last one
+                stamp += timedelta(seconds=1)
+                target = folder / ADVICE_FOLDER / f"{stamp:%Y%m%d-%H%M%S}.json"
         payload = {
             "version": 1,
             "savedAt": now.isoformat(timespec="seconds"),
-            "sheet": sheet.stem if sheet else None,
+            "sheet": sheet_id,
             "summary": summary.strip(),
-            "advice": [{"id": i + 1, "status": None, **a.model_dump()} for i, a in enumerate(advice)],
+            "advice": kept
+            + [{"id": len(kept) + i + 1, "status": None, **a.model_dump()} for i, a in enumerate(advice)],
         }
-        target = folder / ADVICE_FOLDER / f"{now:%Y%m%d-%H%M%S}.json"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
-        return {"saved": str(target), "count": len(advice), "sheet": payload["sheet"]}
+        return {"saved": str(target), "count": len(payload["advice"]), "sheet": sheet_id}

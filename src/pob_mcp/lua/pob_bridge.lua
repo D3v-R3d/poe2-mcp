@@ -1068,9 +1068,40 @@ end
 methods.tree_layout = function()
 	ensureBuildLoaded()
 	local tree = build.spec.tree
+	local function sprite(name)
+		for file, coords in pairs(tree.spriteCoords or { }) do
+			local c = name and coords[name]
+			if c then return { file = file, sx = c.x, sy = c.y, sw = c.w, sh = c.h } end
+		end
+	end
+	-- Group halos: "image only" nodes in the middle of a group (Lightning Mastery...) carry a
+	-- coloured art (activeEffectImage). PoB draws it faint; the game lights it up once a node
+	-- of the group is allocated. Shared crops in `effects`; each decoration gives its index,
+	-- its drawn size and the nodes it is linked to.
+	local effects, effectIndex = json.array({ }), { }
+	local decorations = json.array({ })
 	local nodes = json.array({ })
 	for id, node in pairs(tree.nodes) do
-		if node.x and node.type ~= "OnlyImage" then
+		if node.x and node.type == "OnlyImage" then
+			local crop = node.activeEffectImage and sprite(node.activeEffectImage)
+			if crop then
+				if not effectIndex[node.activeEffectImage] then
+					effects[#effects + 1] = crop
+					effectIndex[node.activeEffectImage] = #effects
+				end
+				local near = json.array({ })
+				local group = node.group or { }
+				for _, other in ipairs(group.nodes or group.n or { }) do
+					if tonumber(other) ~= id then near[#near + 1] = tonumber(other) end
+				end
+				for _, connection in ipairs(node.connections or { }) do near[#near + 1] = connection.id end
+				local width = (node.targetSize and node.targetSize.width) or 380 * tree.scaleImage
+				decorations[#decorations + 1] = {
+					x = math.floor(node.x + 0.5), y = math.floor(node.y + 0.5),
+					effect = effectIndex[node.activeEffectImage], size = 2 * width, near = near,
+				}
+			end
+		elseif node.x then
 			local stats = json.array({ })
 			for _, line in ipairs(node.sd or { }) do stats[#stats + 1] = line end
 			nodes[#nodes + 1] = {
@@ -1122,20 +1153,13 @@ methods.tree_layout = function()
 	end
 	-- Class portraits (tree centre) and ascendancy backgrounds: a crop of a sprite sheet in
 	-- TreeData/<version>/, drawn centred on (x, y), `size` tree units wide (as PoB draws it).
-	local function art(background)
-		if not background or not background.image then return json.null end
-		for file, coords in pairs(tree.spriteCoords or { }) do
-			local c = coords[background.image]
-			if c then
-				return {
-					file = file, sx = c.x, sy = c.y, sw = c.w, sh = c.h,
-					x = (background.x or 0) * tree.scaleImage,
-					y = (background.y or 0) * tree.scaleImage,
-					size = 2 * (background.width or c.w) * tree.scaleImage,
-				}
-			end
-		end
-		return json.null
+	local function art(background, name, width)
+		local crop = background and sprite(name or background.image)
+		if not crop then return json.null end
+		crop.x = (background.x or 0) * tree.scaleImage
+		crop.y = (background.y or 0) * tree.scaleImage
+		crop.size = 2 * (width or background.width or crop.sw) * tree.scaleImage
+		return crop
 	end
 	local classes = json.array({ })
 	for id, class in pairs(tree.classes or { }) do
@@ -1143,9 +1167,22 @@ methods.tree_layout = function()
 		for _, ascendancy in pairs(class.classes or class.ascendancies or { }) do
 			ascendancies[#ascendancies + 1] = { name = ascendancy.name or ascendancy.id, art = art(ascendancy.background) }
 		end
-		classes[#classes + 1] = { id = id, name = class.name, art = art(class.background), ascendancies = ascendancies }
+		-- The centre as PoB draws it: portrait, a glow turned towards the start node, the frame.
+		local bg = class.background or { }
+		local glow = art(class.background, "BGTreeActive", bg.active and bg.active.width)
+		local start = class.startNodeId and tree.nodes[class.startNodeId]
+		if glow ~= json.null and start and start.x then
+			glow.angle = math.pi / 2 + math.atan2(start.y - glow.y, start.x - glow.x)
+		end
+		classes[#classes + 1] = {
+			id = id, name = class.name, art = art(class.background), ascendancies = ascendancies,
+			glow = glow, frame = art(class.background, "BGTree", bg.bg and bg.bg.width),
+		}
 	end
-	return { version = build.spec.treeVersion, nodes = nodes, links = links, classes = classes }
+	return {
+		version = build.spec.treeVersion, nodes = nodes, links = links, classes = classes,
+		effects = effects, decorations = decorations,
+	}
 end
 
 -- For each node id: is it known, already allocated, and the shortest path of nodes to
@@ -1169,6 +1206,162 @@ methods.node_paths = function(params)
 		out[#out + 1] = entry
 	end
 	return { nodes = out }
+end
+
+-- Measured candidates for a build analysis, all by PoB's own calculations: every notable or
+-- keystone within reach (allocated with its path, then undone), what each support of the
+-- main skill is worth and what each other valid support would add, and every quest reward
+-- the build does not count. The caller reloads the build afterwards to restore it exactly.
+local ANALYSED = {
+	"CombinedDPS", "TotalDPS", "Life", "EnergyShield", "Mana", "Spirit", "TotalEHP", "Armour", "Evasion",
+	"FireResist", "ColdResist", "LightningResist", "ChaosResist",
+}
+
+local function snapshot()
+	local output, values = build.calcsTab.mainOutput, { }
+	for _, key in ipairs(ANALYSED) do
+		if type(output[key]) == "number" then values[key] = output[key] end
+	end
+	return values
+end
+
+local function gains(before, after)
+	local delta = { }
+	for key, value in pairs(after) do
+		local was = before[key]
+		if was and math.abs(value - was) >= 0.05 then
+			delta[key] = math.floor((value - was) * 10 + 0.5) / 10
+		end
+	end
+	return delta
+end
+
+local function lines(list)
+	local out = json.array({ })
+	for _, line in ipairs(list or { }) do out[#out + 1] = line end
+	return out
+end
+
+methods.analyze_build = function(params)
+	ensureBuildLoaded()
+	params = params or { }
+	local maxCost = tonumber(params.maxCost) or 8
+	local limit = tonumber(params.limit) or 40
+	local spec = build.spec
+	refreshBuild()
+	local base = snapshot()
+
+	local candidates = { }
+	for _, node in pairs(spec.nodes) do
+		if not node.alloc and node.path and #node.path > 0 and #node.path <= maxCost
+			and (node.type == "Notable" or node.type == "Keystone") and not node.ascendancyName then
+			candidates[#candidates + 1] = node
+		end
+	end
+	table.sort(candidates, function(a, b) return #a.path < #b.path end)
+	local passives = json.array({ })
+	for i = 1, math.min(limit, #candidates) do
+		local node = candidates[i]
+		local cost = #node.path
+		local before = { }
+		for id in pairs(spec.allocNodes) do before[id] = true end
+		if pcall(function() spec:AllocNode(node) end) then
+			refreshBuild()
+			passives[#passives + 1] = {
+				id = node.id, name = node.dn, type = node.type, cost = cost,
+				stats = lines(node.sd), gains = gains(base, snapshot()),
+			}
+		end
+		-- Undo: only allocated nodes count, so clearing the new ones restores the stats.
+		for id, allocated in pairs(spec.allocNodes) do
+			if not before[id] then
+				allocated.alloc = false
+				allocated.allocMode = 0
+				spec.allocNodes[id] = nil
+			end
+		end
+		spec:BuildAllDependsAndPaths()
+	end
+	refreshBuild()
+
+	local current, additions = json.array({ }), json.array({ })
+	local group = build.skillsTab.socketGroupList[build.mainSocketGroup or 0]
+	local level = build.characterLevel or 100
+	if group then
+		for index, gem in ipairs(group.gemList) do
+			local effect = gem.gemData and gem.gemData.grantedEffect
+			if effect and effect.support and gem.enabled ~= false then
+				gem.enabled = false
+				build.skillsTab:ProcessSocketGroup(group)
+				refreshBuild()
+				current[#current + 1] = { index = index, name = gem.gemData.name, gains = gains(base, snapshot()) }
+				gem.enabled = true
+				build.skillsTab:ProcessSocketGroup(group)
+			end
+		end
+		refreshBuild()
+		local active = group.displaySkillList and group.displaySkillList[group.mainActiveSkill or 1]
+		local present = { }
+		for _, gem in ipairs(group.gemList) do
+			if gem.gemData then present[gem.gemData.name] = true end
+		end
+		for gemId, gemData in pairs(build.data.gems) do
+			local effect = gemData.grantedEffect
+			local first = effect and effect.levels and effect.levels[1]
+			local required = first and first.levelRequirement or 0
+			if active and effect and effect.support and not present[gemData.name] and required <= level then
+				local ok, fits = pcall(calcLib.canGrantedEffectSupportActiveSkill, effect, active)
+				if ok and fits then
+					table.insert(group.gemList, { nameSpec = "", gemId = gemId, level = 1, quality = 0, enabled = true })
+					local measured = pcall(function()
+						build.skillsTab:ProcessSocketGroup(group)
+						refreshBuild()
+					end)
+					local delta = measured and gains(base, snapshot()) or { }
+					table.remove(group.gemList)
+					build.skillsTab:ProcessSocketGroup(group)
+					if next(delta) then
+						additions[#additions + 1] = {
+							gemId = gemId, name = gemData.name, gains = delta,
+							lineage = (gemData.tags and gemData.tags.lineage) and true or false,
+						}
+					end
+				end
+			end
+		end
+		refreshBuild()
+	end
+
+	local quests = json.array({ })
+	local configTab = build.configTab
+	local input = configTab.configSets[configTab.activeConfigSetId].input
+	for _, quest in ipairs(data.questRewards or { }) do
+		if quest.useConfig ~= false then
+			local key = "quest" .. quest.Description .. quest.Area .. quest.Info
+			local was = input[key]
+			local taken = quest.Stat and was ~= false or (not quest.Stat and was and was ~= "None")
+			if not taken then
+				for _, value in ipairs(quest.Stat and { true } or quest.Options or { }) do
+					input[key] = value
+					configTab:BuildModList()
+					refreshBuild()
+					quests[#quests + 1] = {
+						chapter = quest.Description, quest = quest.Info, var = key,
+						option = value == true and json.null or value, gains = gains(base, snapshot()),
+					}
+				end
+				input[key] = was
+				configTab:BuildModList()
+			end
+		end
+	end
+	refreshBuild()
+
+	return {
+		base = base, passives = passives, quests = quests,
+		mainSkill = { current = current, additions = additions },
+		candidatesBeyondLimit = math.max(0, #candidates - limit),
+	}
 end
 
 -- A build can hold several named gear sets (PoB's item-set dropdown) and switch

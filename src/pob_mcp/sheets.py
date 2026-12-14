@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 SHEETS_FOLDER = "sheets"
 TREES_FOLDER = "trees"
-LAYOUT_FORMAT = 2
+LAYOUT_FORMAT = 3
 """Raised when the tree layout file changes: files written in an older format are rewritten."""
 SHEET_VERSION = 1
 
@@ -69,6 +69,8 @@ def _copy_class_art(bridge: BridgeProcess, layout: dict, target: Path) -> None:
         return
     arts = [c.get("art") for c in layout.get("classes", [])]
     arts += [a.get("art") for c in layout.get("classes", []) for a in c.get("ascendancies", [])]
+    arts += [c.get(key) for c in layout.get("classes", []) for key in ("glow", "frame")]
+    arts += list(layout.get("effects", []))
     for file in {a["file"] for a in arts if a and re.fullmatch(r"[\w.-]+\.(webp|png|jpg)", a.get("file", ""))}:
         source = Path(source_dir) / "TreeData" / layout["version"] / file
         try:
