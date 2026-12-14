@@ -35,6 +35,8 @@ class _Bridge:
         if method == "tree_layout":
             self.layouts += 1
             return json.loads(json.dumps(LAYOUT))
+        if method == "save_build_xml":
+            return {"xml": "<PathOfBuilding2/>"}
         assert method == "build_sheet"
         if self.error:
             raise self.error
@@ -95,6 +97,7 @@ async def test_a_sheet_is_written_in_the_builds_folder(tmp_path, monkeypatch):
     sheet = json.loads(open(path, encoding="utf-8").read())
     assert path.startswith(str(tmp_path / "sheets")) and path.endswith("-infernalist-42.json")
     assert sheet["name"] == "Infernalist 42" and sheet["origin"] == "https://pobb.in/abc"
+    assert open(path.removesuffix(".json") + ".xml", encoding="utf-8").read() == "<PathOfBuilding2/>"
     assert sheet["stats"] == {"Life": 900} and sheet["equipment"][0]["name"] == "Innsmouth"
 
 

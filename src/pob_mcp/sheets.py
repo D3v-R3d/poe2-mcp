@@ -113,6 +113,9 @@ async def save_sheet(bridge: BridgeProcess, stats: dict, origin: str, name: str 
         if previous is not None and _same_build(previous, payload):
             return str(previous)  # reloaded unchanged (e.g. back to the original after a try)
         path = folder / f"{now:%Y%m%d-%H%M%S}-{_slug(label)}.json"
+        # The build itself beside its sheet, so the very build shown can be loaded again.
+        xml = (await bridge.call("save_build_xml"))["xml"]
+        path.with_suffix(".xml").write_text(xml, encoding="utf-8")
         path.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
         return str(path)
     except Exception as exc:  # noqa: BLE001 - never fail the tool for a sheet
