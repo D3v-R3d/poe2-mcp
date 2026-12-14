@@ -67,6 +67,14 @@ async def load_build(bridge: BridgeProcess, source: str, name: str | None = None
             )
         try:
             code = await fetch_code_for_url(source)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (403, 429, 503) and "poe.ninja" in source.lower():
+                raise ImportError_(
+                    "poe.ninja blocks automated downloads (Cloudflare challenge), so this link "
+                    "cannot be read. Ask for a pobb.in link instead (in PoB: Export, share site "
+                    "pobb.in) or for the PoB export code itself."
+                ) from exc
+            raise ImportError_(f"could not fetch the build from {source}: {exc}") from exc
         except (ValueError, httpx.HTTPError) as exc:
             raise ImportError_(f"could not fetch the build from {source}: {exc}") from exc
         return await bridge.call("load_build_code", {"code": code, "name": name or ""})
