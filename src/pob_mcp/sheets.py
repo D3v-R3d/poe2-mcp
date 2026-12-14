@@ -16,12 +16,15 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .art import gem_picture, item_picture
+from .art import gem_picture, item_picture, picture
 from .bridge import BridgeProcess
 
 logger = logging.getLogger(__name__)
 
 SHEETS_FOLDER = "sheets"
+TREES_FOLDER = "trees"
+LAYOUT_FORMAT = 1
+"""Raised when the tree layout file changes: files written in an older format are rewritten."""
 SHEET_VERSION = 1
 
 
@@ -32,6 +35,28 @@ def sheets_dir() -> Path | None:
 
 def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:40] or "build"
+
+
+async def _save_tree_layout(bridge: BridgeProcess, folder: Path, version: str | None) -> None:
+    """The passive tree's geometry for this tree version, written once: `trees/<version>.json`
+    (node icons as picture addresses). A sheet only lists its allocated nodes."""
+    if not version or not re.fullmatch(r"[0-9A-Za-z_.-]{1,20}", version):
+        return
+    path = folder / f"{version}.json"
+    marker = f'{{"format":{LAYOUT_FORMAT},'
+    try:
+        with path.open(encoding="utf-8") as existing:
+            if existing.read(len(marker)) == marker:
+                return
+    except OSError:
+        pass
+    layout = {"format": LAYOUT_FORMAT, **await bridge.call("tree_layout")}
+    for node in layout["nodes"]:
+        node["icon"] = picture(node.get("icon"))
+    folder.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(layout, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    temporary.replace(path)
 
 
 def _add_pictures(sheet: dict) -> None:
@@ -82,6 +107,7 @@ async def save_sheet(bridge: BridgeProcess, stats: dict, origin: str, name: str 
             **sheet,
         }
         await asyncio.to_thread(_add_pictures, payload)
+        await _save_tree_layout(bridge, folder.parent / TREES_FOLDER, (sheet.get("tree") or {}).get("version"))
         folder.mkdir(parents=True, exist_ok=True)
         previous = _latest(folder)
         if previous is not None and _same_build(previous, payload):

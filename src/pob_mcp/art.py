@@ -33,7 +33,7 @@ def picture(art_path: str | None) -> str | None:
     """Picture address for a game art path, or None."""
     if not art_path or not art_path.startswith("Art/"):
         return None
-    return IMAGE_CDN + art_path.removesuffix(".dds") + ".webp"
+    return IMAGE_CDN + art_path.removesuffix(".dds").removesuffix(".png") + ".webp"
 
 
 def _cache_dir() -> Path:

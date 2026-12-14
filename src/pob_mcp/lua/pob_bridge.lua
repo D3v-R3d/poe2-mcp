@@ -1029,7 +1029,98 @@ methods.build_sheet = function()
 		end
 		quests[#quests + 1] = entry
 	end
-	return { character = methods.get_character(), equipment = equipment, skills = skills, quests = quests }
+	-- Allocated passives (layout: tree_layout, once per tree version). `set`: 1 or 2 for a
+	-- weapon set passive; name/stats only when the build changed the node (attribute choice).
+	local spec = build.spec
+	local allocated = json.array({ })
+	for id, node in pairs(spec.allocNodes) do
+		local base = spec.tree.nodes[id]
+		local entry = { id = id, set = (node.allocMode and node.allocMode ~= 0) and node.allocMode or json.null }
+		if base and node.dn ~= base.dn then
+			entry.name = node.dn
+			local stats = json.array({ })
+			for _, line in ipairs(node.sd or { }) do stats[#stats + 1] = line end
+			entry.stats = stats
+		end
+		allocated[#allocated + 1] = entry
+	end
+	local tree = {
+		version = spec.treeVersion,
+		classId = spec.curClassId,
+		ascendancy = json.null,
+		allocated = allocated,
+	}
+	pcall(function()
+		local class = spec.tree.classes[spec.curClassId]
+		tree.className = class.name
+		if spec.curAscendClassId and spec.curAscendClassId ~= 0 then
+			tree.ascendancy = class.classes[spec.curAscendClassId].name
+		end
+	end)
+	return {
+		character = methods.get_character(), equipment = equipment, skills = skills, quests = quests, tree = tree,
+	}
+end
+
+-- The passive tree's geometry, the same for every build on a tree version: nodes (position,
+-- kind, name, stats, icon) and the links between them (a straight line, or an arc of a
+-- circle `{cx, cy, r}` when the game draws the link along an orbit). Positions are PoB's.
+methods.tree_layout = function()
+	ensureBuildLoaded()
+	local tree = build.spec.tree
+	local nodes = json.array({ })
+	for id, node in pairs(tree.nodes) do
+		if node.x and node.type ~= "OnlyImage" then
+			local stats = json.array({ })
+			for _, line in ipairs(node.sd or { }) do stats[#stats + 1] = line end
+			nodes[#nodes + 1] = {
+				id = id,
+				x = math.floor(node.x + 0.5),
+				y = math.floor(node.y + 0.5),
+				type = node.type,
+				name = node.dn or json.null,
+				stats = stats,
+				icon = node.icon or json.null,
+				ascendancy = node.ascendancyName or json.null,
+				attribute = node.isAttribute and true or false,
+				classStart = node.classesStart and true or false,
+			}
+		end
+	end
+	local links = json.array({ })
+	for _, node in pairs(tree.nodes) do
+		for _, connection in ipairs(node.connections or { }) do
+			local other = tree.nodes[connection.id]
+			if other and node.x and other.x and node.id ~= other.id
+				and node.type ~= "OnlyImage" and other.type ~= "OnlyImage"
+				and node.ascendancyName == other.ascendancyName
+				and not node.classesStart and not other.classesStart then
+				local link = { a = node.id, b = other.id }
+				local orbit = connection.orbit or 0
+				if orbit ~= 0 and tree.orbitRadii[math.abs(orbit) + 1] then
+					local r = tree.orbitRadii[math.abs(orbit) + 1] * tree.scaleImage
+					local dx, dy = other.x - node.x, other.y - node.y
+					local dist = math.sqrt(dx * dx + dy * dy)
+					if dist > 0 and dist < r * 2 then
+						local perp = math.sqrt(r * r - dist * dist / 4) * (orbit > 0 and 1 or -1)
+						link.arc = {
+							cx = node.x + dx / 2 + perp * (dy / dist),
+							cy = node.y + dy / 2 - perp * (dx / dist),
+							r = r,
+						}
+					end
+				elseif node.g == other.g and node.o == other.o and node.group and node.o ~= 0 then
+					link.arc = {
+						cx = node.group.x * tree.scaleImage,
+						cy = node.group.y * tree.scaleImage,
+						r = tree.orbitRadii[node.o + 1] * tree.scaleImage,
+					}
+				end
+				links[#links + 1] = link
+			end
+		end
+	end
+	return { version = build.spec.treeVersion, nodes = nodes, links = links }
 end
 
 -- A build can hold several named gear sets (PoB's item-set dropdown) and switch

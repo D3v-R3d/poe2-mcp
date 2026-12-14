@@ -19,15 +19,41 @@ def _art_tables(monkeypatch):
     monkeypatch.setattr(art, "_tables", tables)
 
 
+LAYOUT = {
+    "version": "1_0",
+    "nodes": [{"id": 7, "x": 0, "y": 0, "icon": "Art/2DArt/SkillIcons/passives/plusdexterity.png"}],
+    "links": [],
+}
+
+
 class _Bridge:
     def __init__(self, reply=None, error=None):
         self.reply, self.error = reply, error
+        self.layouts = 0
 
     async def call(self, method, params=None):
+        if method == "tree_layout":
+            self.layouts += 1
+            return json.loads(json.dumps(LAYOUT))
         assert method == "build_sheet"
         if self.error:
             raise self.error
         return json.loads(json.dumps(self.reply))  # a fresh copy, like a real bridge reply
+
+
+async def test_the_tree_layout_is_written_once_per_tree_version(tmp_path, monkeypatch):
+    monkeypatch.setenv("POB_MCP_BUILDS_DIR", str(tmp_path))
+    with_tree = SHEET | {"tree": {"version": "1_0", "allocated": [{"id": 7, "set": None}]}}
+    bridge = _Bridge(with_tree)
+    await save_sheet(bridge, {}, "import")
+    await save_sheet(_Bridge(with_tree | {"name": "other"}), {}, "import")
+    layout = json.loads((tmp_path / "trees" / "1_0.json").read_text(encoding="utf-8"))
+    assert layout["format"] == 1 and bridge.layouts == 1
+    assert layout["nodes"][0]["icon"] == "https://cdn.poe2db.tw/image/Art/2DArt/SkillIcons/passives/plusdexterity.webp"
+    (tmp_path / "trees" / "1_0.json").write_text('{"version":"1_0","nodes":[],"links":[]}')
+    again = _Bridge(with_tree)
+    await save_sheet(again, {}, "import")
+    assert again.layouts == 1  # an older file is written again
 
 
 SHEET = {
