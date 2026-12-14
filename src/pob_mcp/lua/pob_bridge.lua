@@ -914,6 +914,7 @@ local function itemSheet(item)
 		base = item.baseName or json.null,
 		rarity = item.rarity or json.null,
 		type = item.type or json.null,
+		twoHanded = (data.weaponTypeInfo[item.type or ""] or { }).oneHand == false,
 		itemLevel = item.itemLevel or json.null,
 		quality = item.quality or json.null,
 		corrupted = item.corrupted and true or false,
@@ -999,7 +1000,36 @@ methods.build_sheet = function()
 			}
 		end
 	end
-	return { character = methods.get_character(), equipment = equipment, skills = skills }
+	-- Quest rewards, act by act, and whether the build counts each one (its Configuration
+	-- tab: a box for a fixed reward, a choice for "one of"; passive points are not options).
+	local quests = json.array({ })
+	local input = build.configTab and build.configTab.input or { }
+	for _, quest in ipairs(data.questRewards or { }) do
+		local entry = {
+			act = quest.Act,
+			chapter = quest.Description,
+			area = quest.Area,
+			quest = quest.Info,
+			areaLevel = quest.AreaLevel or json.null,
+			reward = quest.Stat or json.null,
+			options = json.array({ }),
+			points = quest.questPoints or 0,
+			taken = json.null,
+			chosen = json.null,
+		}
+		for _, option in ipairs(quest.Options or { }) do entry.options[#entry.options + 1] = option end
+		if quest.useConfig ~= false then
+			local value = input["quest" .. quest.Description .. quest.Area .. quest.Info]
+			if quest.Stat then
+				entry.taken = value ~= false
+			else
+				entry.chosen = (value and value ~= "None") and value or json.null
+				entry.taken = entry.chosen ~= json.null
+			end
+		end
+		quests[#quests + 1] = entry
+	end
+	return { character = methods.get_character(), equipment = equipment, skills = skills, quests = quests }
 end
 
 -- A build can hold several named gear sets (PoB's item-set dropdown) and switch
